@@ -81,6 +81,8 @@ enum alsa_sync_state
   ALSA_SYNC_BEHIND,
 };
 
+#define ALSA_SW_GAIN_UNITY 65536
+
 struct alsa_mixer
 {
   snd_mixer_t *hdl;
@@ -88,11 +90,22 @@ struct alsa_mixer
 
   long vol_min;
   long vol_max;
+
+  // Used when there is no hardware volume control (vol_elem is NULL). Linear
+  // amplitude in Q16 fixed point, so ALSA_SW_GAIN_UNITY means no scaling.
+  int sw_gain;
 };
 
 struct alsa_playback_session
 {
   snd_pcm_t *pcm;
+
+  // Software volume, used if the device has no hardware volume control. Points
+  // to the gain of the parent alsa_session. The scratch buffer is for scaling
+  // samples that we don't own (the buffers delivered by the output module).
+  const int *sw_gain;
+  uint8_t *sw_buf;
+  size_t sw_bufsize;
 
   int buffer_nsamp;
 
@@ -127,6 +140,7 @@ struct alsa_extra
   const char *card_name;
   const char *mixer_name;
   const char *mixer_device_name;
+  char mixer_device_default[256];
 };
 
 struct alsa_session
@@ -372,7 +386,22 @@ volume_normalized_set(snd_mixer_elem_t *elem, double volume, int dir)
 static int
 volume_set(struct alsa_mixer *mixer, int volume)
 {
+  double v;
   int ret;
+
+  // No hardware volume control, so the samples are scaled in software just
+  // before they are written to the device
+  if (!mixer->vol_elem)
+    {
+      v = (volume >= 0 && volume <= 100) ? volume / 100.0 : 0.75;
+
+      // v^3 is 60 * log10(v) dB, which is the same curve that
+      // volume_normalized_set() uses for hardware volume
+      mixer->sw_gain = (int)lrint(v * v * v * ALSA_SW_GAIN_UNITY);
+
+      DPRINTF(E_DBG, L_LAUDIO, "Setting ALSA software volume to %d (gain %d/%d)\n", volume, mixer->sw_gain, ALSA_SW_GAIN_UNITY);
+      return 0;
+    }
 
   snd_mixer_handle_events(mixer->hdl);
 
@@ -389,6 +418,80 @@ volume_set(struct alsa_mixer *mixer, int volume)
     }
 
   return 0;
+}
+
+// Scales nsamples (frames * channels) of interleaved little-endian samples in
+// place. Gain is Q16 and never above unity, so the result cannot overflow.
+static void
+sw_volume_scale(uint8_t *buf, size_t nsamples, int bits_per_sample, int gain)
+{
+  int16_t *s16;
+  int32_t *s32;
+  int32_t v;
+  size_t i;
+
+  if (gain >= ALSA_SW_GAIN_UNITY)
+    return;
+
+  switch (bits_per_sample)
+    {
+      case 16:
+	s16 = (int16_t *)buf;
+	for (i = 0; i < nsamples; i++)
+	  s16[i] = (int16_t)(((int64_t)s16[i] * gain + (1 << 15)) >> 16);
+	break;
+      case 24: // S24_3LE, packed
+	for (i = 0; i < nsamples; i++, buf += 3)
+	  {
+	    v = (int32_t)((uint32_t)buf[0] << 8 | (uint32_t)buf[1] << 16 | (uint32_t)buf[2] << 24) >> 8;
+	    v = (int32_t)(((int64_t)v * gain + (1 << 15)) >> 16);
+	    buf[0] = v & 0xff;
+	    buf[1] = (v >> 8) & 0xff;
+	    buf[2] = (v >> 16) & 0xff;
+	  }
+	break;
+      case 32:
+	s32 = (int32_t *)buf;
+	for (i = 0; i < nsamples; i++)
+	  s32[i] = (int32_t)(((int64_t)s32[i] * gain + (1 << 15)) >> 16);
+	break;
+      default:
+	break;
+    }
+}
+
+// For buffers that we own, e.g. data that we have read from the prebuffer
+static void
+sw_volume_apply(struct alsa_playback_session *pb, uint8_t *buf, snd_pcm_sframes_t nframes)
+{
+  if (!pb->sw_gain || *pb->sw_gain >= ALSA_SW_GAIN_UNITY)
+    return;
+
+  sw_volume_scale(buf, nframes * pb->quality.channels, pb->quality.bits_per_sample, *pb->sw_gain);
+}
+
+// For buffers that we don't own, i.e. they are shared with other outputs. If
+// scaling is needed we scale a copy and return that, otherwise we just return
+// the original buffer.
+static const uint8_t *
+sw_volume_copy(struct alsa_playback_session *pb, const uint8_t *buf, snd_pcm_sframes_t nframes)
+{
+  size_t bytes;
+
+  if (!pb->sw_gain || *pb->sw_gain >= ALSA_SW_GAIN_UNITY)
+    return buf;
+
+  bytes = snd_pcm_frames_to_bytes(pb->pcm, nframes);
+  if (bytes > pb->sw_bufsize)
+    {
+      CHECK_NULL(L_LAUDIO, pb->sw_buf = realloc(pb->sw_buf, bytes));
+      pb->sw_bufsize = bytes;
+    }
+
+  memcpy(pb->sw_buf, buf, bytes);
+  sw_volume_scale(pb->sw_buf, nframes * pb->quality.channels, pb->quality.bits_per_sample, *pb->sw_gain);
+
+  return pb->sw_buf;
 }
 
 static int
@@ -460,7 +563,7 @@ mixer_open(struct alsa_mixer *mixer, const char *mixer_device_name, const char *
 	vol_elem = custom;
       else
 	{
-	  DPRINTF(E_LOG, L_LAUDIO, "Failed to open configured mixer element '%s'\n", mixer_name);
+	  DPRINTF(E_DBG, L_LAUDIO, "Failed to open configured mixer element '%s'\n", mixer_name);
 	  goto out_detach;
 	}
     }
@@ -470,7 +573,7 @@ mixer_open(struct alsa_mixer *mixer, const char *mixer_device_name, const char *
     vol_elem = master;
   else
     {
-      DPRINTF(E_LOG, L_LAUDIO, "Failed to open PCM or Master mixer element\n");
+      DPRINTF(E_DBG, L_LAUDIO, "Failed to open PCM or Master mixer element\n");
       goto out_detach;
     }
 
@@ -676,6 +779,7 @@ playback_session_free(struct alsa_playback_session *pb)
   ringbuffer_free(&pb->prebuf, 1);
 
   free(pb->latency_history);
+  free(pb->sw_buf);
   free(pb);
 }
 
@@ -728,6 +832,7 @@ playback_session_add(struct alsa_session *as, struct media_quality *quality, str
     quality->sample_rate, quality->bits_per_sample, quality->channels, as->devname);
 
   CHECK_NULL(L_LAUDIO, pb = calloc(1, sizeof(struct alsa_playback_session)));
+  pb->sw_gain = &as->mixer.sw_gain;
   CHECK_NULL(L_LAUDIO, pb->latency_history = calloc(alsa_latency_history_size, sizeof(double)));
 
   ret = pcm_open(&pb->pcm, as->devname, quality);
@@ -804,6 +909,7 @@ static int
 buffer_write(struct alsa_playback_session *pb, struct output_data *odata, snd_pcm_sframes_t avail)
 {
   uint8_t *buf;
+  const uint8_t *wbuf;
   ssize_t bufsize;
   size_t wrote;
   snd_pcm_sframes_t nsamp;
@@ -834,6 +940,11 @@ buffer_write(struct alsa_playback_session *pb, struct output_data *odata, snd_pc
 
       nsamp = snd_pcm_bytes_to_frames(pb->pcm, bufsize);
 
+      // The prebuffer is ours, and the data is consumed by the read, so we can
+      // scale in place. Scaling here, and not when writing to the prebuffer,
+      // means volume changes take effect without the prebuffer delay.
+      sw_volume_apply(pb, buf, nsamp);
+
       ret = snd_pcm_writei(pb->pcm, buf, nsamp);
       if (ret < 0)
 	return ret;
@@ -856,7 +967,9 @@ buffer_write(struct alsa_playback_session *pb, struct output_data *odata, snd_pc
 
   nsamp = snd_pcm_bytes_to_frames(pb->pcm, odata->bufsize);
 
-  ret = snd_pcm_writei(pb->pcm, odata->buffer, nsamp);
+  wbuf = sw_volume_copy(pb, odata->buffer, nsamp);
+
+  ret = snd_pcm_writei(pb->pcm, wbuf, nsamp);
   if (ret < 0)
     return ret;
 
@@ -1030,6 +1143,8 @@ playback_drain(struct alsa_playback_session *pb)
 
   nsamp = snd_pcm_bytes_to_frames(pb->pcm, bufsize);
 
+  sw_volume_apply(pb, buf, nsamp);
+
   ret = snd_pcm_writei(pb->pcm, buf, nsamp);
 
   return ((ret < 0) ? ALSA_ERROR_SESSION : 0);
@@ -1167,17 +1282,26 @@ alsa_session_make(struct output_device *device, int callback_id)
   as->mixer_name = ae->mixer_name;
   as->mixer_device_name = ae->mixer_device_name;
 
+  as->mixer.sw_gain = ALSA_SW_GAIN_UNITY;
+
   as->delay_ms = outputs_buffer_duration_ms_get();
   if (as->delay_ms + device->offset_ms < 0)
     DPRINTF(E_LOG, L_LAUDIO, "'%s' configured with invalid start time (delay=%" PRIu64 ", offset=%d)\n", device->name, as->delay_ms, device->offset_ms);
   else
     as->delay_ms += device->offset_ms;
 
+  // If the card has no usable hardware volume control (e.g. most I2S DACs) we
+  // continue without a mixer and do the volume scaling ourselves
   ret = mixer_open(&as->mixer, as->mixer_device_name, as->mixer_name);
   if (ret < 0)
     {
-      DPRINTF(E_LOG, L_LAUDIO, "Could not open mixer '%s' ('%s')\n", as->mixer_device_name, as->mixer_name);
-      goto error_free_session;
+      // A mixer element that was explicitly configured but is missing is most
+      // likely a config error, so we warn about that. Otherwise it is just a card
+      // without hardware volume, which is normal.
+      if (as->mixer_name)
+	DPRINTF(E_WARN, L_LAUDIO, "Could not open mixer element '%s' on '%s', using software volume\n", as->mixer_name, as->mixer_device_name);
+      else
+	DPRINTF(E_INFO, L_LAUDIO, "No hardware volume control on '%s', using software volume\n", as->mixer_device_name);
     }
 
   as->state = OUTPUT_STATE_CONNECTED;
@@ -1188,10 +1312,6 @@ alsa_session_make(struct output_device *device, int callback_id)
   outputs_device_session_add(device->id, as);
 
   return as;
-
- error_free_session:
-  alsa_session_free(as);
-  return NULL;
 }
 
 static void
@@ -1357,6 +1477,24 @@ alsa_write(struct output_buffer *obuf)
     }
 }
 
+// A PCM name can include a device (e.g. "hw:CARD=x,DEV=0" or "hw:0,0"), but
+// the mixer attaches to the card's control interface, which only takes the
+// card ("hw:CARD=x" or "hw:0"). So if no mixer device is configured we derive
+// it from the PCM name by dropping everything from the first comma.
+static const char *
+mixer_device_default(char *buf, size_t bufsize, const char *card_name)
+{
+  char *comma;
+
+  snprintf(buf, bufsize, "%s", card_name);
+
+  comma = strchr(buf, ',');
+  if (comma)
+    *comma = '\0';
+
+  return buf;
+}
+
 static void
 alsa_device_add(cfg_t* cfg_audio, int id)
 {
@@ -1393,7 +1531,7 @@ alsa_device_add(cfg_t* cfg_audio, int id)
   ae->mixer_name = cfg_getstr(cfg_audio, "mixer");
   ae->mixer_device_name = cfg_getstr(cfg_audio, "mixer_device");
   if (!ae->mixer_device_name || strlen(ae->mixer_device_name) == 0)
-    ae->mixer_device_name = ae->card_name;
+    ae->mixer_device_name = mixer_device_default(ae->mixer_device_default, sizeof(ae->mixer_device_default), ae->card_name);
 
   offset_ms = cfg_getint(cfg_audio, "offset_ms");
   if (abs(offset_ms) > 1000)
