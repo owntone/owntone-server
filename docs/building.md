@@ -30,6 +30,7 @@ argument when you run ./configure:
  ---------------------|--------------------------|-------------------------------------
  Chromecast           | `--enable-chromecast`    | libgnutls*-dev
  PulseAudio           | `--with-pulseaudio`      | libpulse-dev
+ PipeWire             | `--with-pipewire`        | libwireplumber-0.5-dev libpipewire-0.3-dev
 
 These features can be disabled saving you package dependencies:
 
@@ -236,6 +237,7 @@ Libraries:
 - [alsa-lib](https://github.com/alsa-project/alsa-lib/) (optional - ALSA local audio)
   often already installed as part of your distro
 - [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/) (optional - PulseAudio local audio)
+- [PipeWire](https://www.pipewire.org/) (optional - PipeWire local audio)
 - [GnuTLS](https://www.gnutls.org/) (optional - Chromecast support)
 - [Libwebsockets](https://libwebsockets.org/) 2.0.2+ (optional - websocket support)
 
@@ -379,3 +381,35 @@ Run the server:
 ```
 
 Note: You can also use the copy of the binary located in `$HOME/owntone_data/usr/sbin`
+
+## Non-Priviliged User Version
+For PipeWire backend in a desktop environment
+
+Create a service file in /home/user/.config/systemd/user/owntone.service
+```
+[Unit]
+Description=Owntone (user service)
+After=pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=/usr/bin/owntone -f -c /home/%u/.config/owntone/owntone.conf
+
+Restart=on-failure
+RestartSec=5
+
+# PipeWire / Session context
+Environment=PIPEWIRE_REMOTE=pipewire-0
+
+[Install]
+WantedBy=default.target
+```
+In the owntone.conf file, configure:
+uid = "username"
+db_path = "/home/username/.local/share/owntone/music/songs3.db"
+db_backup_path = "/home/username/.local/share/owntone/songs3.bak"
+logfile = "/home/username/.local/share/owntone/owntone.log"
+cache_dir = "/home/username/.cache/owntone/"
+default_playlist_directory = "/home/username/.local/share/owntone/playlists/"
+
+This will allow owntone to run as a regular user and send audio to the local pipewire backend
