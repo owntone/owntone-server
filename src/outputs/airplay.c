@@ -1913,7 +1913,10 @@ payload_make_mrp_nowplayinginfo(struct evrtsp_request *req, struct airplay_sessi
 
   if (np->artwork)
     {
-      snprintf(artwork_id, sizeof(artwork_id), "%016" PRIx64, (uint64_t)np->item_id);
+      // From the image itself, not the item: an iPhone showing the receiver's
+      // now playing keeps the image it has for an identifier, so the image of a
+      // mid-stream update (same item) would otherwise never replace the first
+      snprintf(artwork_id, sizeof(artwork_id), "%016" PRIx64, murmur_hash64(np->artwork, (int)np->artwork_len, 0));
       wplist_dict_add_string(info, "kMRMediaRemoteNowPlayingInfoArtworkIdentifier", artwork_id);
       wplist_dict_add_string(info, "kMRMediaRemoteNowPlayingInfoArtworkMIMEType", "image/jpeg");
       wplist_dict_add_data(info, "kMRMediaRemoteNowPlayingInfoArtworkData", np->artwork, np->artwork_len);
@@ -2233,10 +2236,13 @@ airplay_metadata_send_generic(struct airplay_session *session, struct output_met
   if (session->wanted_metadata & AIRPLAY_MD_WANTS_PROGRESS)
     sequence_start(AIRPLAY_SEQ_SEND_PROGRESS, session, metadata, "SET_PARAMETER (progress)");
 
-  if (!only_progress && (session->wanted_metadata & AIRPLAY_MD_WANTS_TEXT))
+  // A receiver that takes MediaRemote gets title, artist and artwork only that
+  // way. Given both, an Apple TV shows the new artwork after a mid-stream
+  // metadata update (e.g. from a pipe), but keeps the previous title and artist.
+  if (!only_progress && session->mrp_unsupported && (session->wanted_metadata & AIRPLAY_MD_WANTS_TEXT))
     sequence_start(AIRPLAY_SEQ_SEND_TEXT, session, metadata, "SET_PARAMETER (text)");
 
-  if (!only_progress && (session->wanted_metadata & AIRPLAY_MD_WANTS_ARTWORK) && rmd->artwork)
+  if (!only_progress && session->mrp_unsupported && (session->wanted_metadata & AIRPLAY_MD_WANTS_ARTWORK) && rmd->artwork)
     sequence_start(AIRPLAY_SEQ_SEND_ARTWORK, session, metadata, "SET_PARAMETER (artwork)");
 
   if (!only_progress)
