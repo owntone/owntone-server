@@ -30,7 +30,7 @@ argument when you run ./configure:
  ---------------------|--------------------------|-------------------------------------
  Chromecast           | `--enable-chromecast`    | libgnutls*-dev
  PulseAudio           | `--with-pulseaudio`      | libpulse-dev
- PipeWire             | `--with-pipewire`        | libwireplumber-0.5-dev libpipewire-0.3-dev
+ PipeWire             | `--with-pipewire`        | libpipewire-0.3-dev
 
 These features can be disabled saving you package dependencies:
 
@@ -389,8 +389,8 @@ Create a service file in /home/user/.config/systemd/user/owntone.service
 ```
 [Unit]
 Description=Owntone (user service)
-After=pipewire.service wireplumber.service
-Wants=pipewire.service wireplumber.service
+After=pipewire.service
+Wants=pipewire.service
 
 [Service]
 ExecStart=/usr/bin/owntone -f -c /home/%u/.config/owntone/owntone.conf
