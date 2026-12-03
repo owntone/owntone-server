@@ -942,6 +942,7 @@ httpd_uri_parsed_create_fromuri(const char *uri)
 {
   struct httpd_uri_parsed *parsed;
   const char *query;
+  char *path_copy = NULL;
   char *path_part;
   char *ptr;
   int i;
@@ -969,7 +970,8 @@ httpd_uri_parsed_create_fromuri(const char *uri)
   if (!parsed->uri_decoded_path)
     goto error;
 
-  path_part = strtok_r(parsed->path, "/", &ptr);
+  path_copy = strdup(parsed->path);
+  path_part = strtok_r(path_copy, "/", &ptr);
   for (i = 0; (i < ARRAY_SIZE(parsed->path_parts) && path_part); i++)
     {
       parsed->path_parts[i] = evhttp_uridecode(path_part, 0, NULL);
@@ -980,9 +982,12 @@ httpd_uri_parsed_create_fromuri(const char *uri)
   if (path_part)
     goto error;
 
+  free(path_copy);
+
   return parsed;
 
  error:
+  free(path_copy);
   httpd_uri_parsed_free(parsed);
   return NULL;
 }
