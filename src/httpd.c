@@ -962,6 +962,8 @@ request_async_cb(void *arg)
 static void
 request_cb(struct httpd_request *hreq, void *arg)
 {
+  int ret;
+
   if (is_cors_preflight(hreq, httpd_allow_origin))
     {
       httpd_send_reply(hreq, HTTP_OK, "OK", HTTPD_SEND_NO_GZIP);
@@ -983,7 +985,12 @@ request_cb(struct httpd_request *hreq, void *arg)
   httpd_request_handler_set(hreq);
   if (hreq->module && hreq->is_async)
     {
-      worker_execute(request_async_cb, &hreq, sizeof(struct httpd_request *), 0);
+      ret = worker_execute(request_async_cb, &hreq, sizeof(struct httpd_request *), 0);
+      if (ret < 0)
+	{
+	  httpd_send_error(hreq, HTTP_INTERNAL, "Internal Server Error");
+	  return; // hreq is freed
+	}
     }
   else if (hreq->module)
     {
@@ -1532,6 +1539,7 @@ httpd_init(const char *webroot)
 {
   struct stat sb;
   int ret;
+  enum evthr_res res;
 
   DPRINTF(E_DBG, L_HTTPD, "Starting web server with root directory '%s'\n", webroot);
   ret = stat(webroot, &sb);
@@ -1590,8 +1598,8 @@ httpd_init(const char *webroot)
       goto error;
     }
 
-  ret = evthr_pool_start(httpd_threadpool);
-  if (ret < 0)
+  res = evthr_pool_start(httpd_threadpool);
+  if (res != EVTHR_RES_OK)
     {
       DPRINTF(E_LOG, L_HTTPD, "Could not spawn worker threads\n");
       goto error;

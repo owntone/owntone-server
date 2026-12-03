@@ -37,7 +37,7 @@ evthr_pool_free(struct evthr_pool *pool);
 enum evthr_res
 evthr_pool_stop(struct evthr_pool *pool);
 
-int
+enum evthr_res
 evthr_pool_start(struct evthr_pool *pool);
 
 #endif /* !__EVTHR_H__ */

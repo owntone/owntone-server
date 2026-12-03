@@ -529,6 +529,7 @@ static void
 metadata_send(enum output_types type, uint32_t item_id, bool startup, output_metadata_finalize_cb cb)
 {
   struct output_metadata *metadata;
+  int ret;
 
   CHECK_NULL(L_PLAYER, metadata = calloc(1, sizeof(struct output_metadata)));
 
@@ -539,10 +540,15 @@ metadata_send(enum output_types type, uint32_t item_id, bool startup, output_met
 
   metadata->ev = event_new(evbase_player, -1, 0, metadata_cb_send, metadata);
 
-  if (outputs[type]->metadata_prepare)
-    worker_execute(metadata_cb_prepare, &metadata, sizeof(struct output_metadata *), 0);
-  else
-    outputs[type]->metadata_send(metadata);
+  if (!outputs[type]->metadata_prepare)
+    {
+      outputs[type]->metadata_send(metadata);
+      return;
+    }
+
+  ret = worker_execute(metadata_cb_prepare, &metadata, sizeof(struct output_metadata *), 0);
+  if (ret < 0)
+    metadata_free(metadata);
 }
 
 

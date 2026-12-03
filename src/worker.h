@@ -17,8 +17,9 @@
  * @param cb_arg arguments for callback
  * @param arg_size size of the arguments given
  * @param delay how much in seconds to delay the execution
+ * @return negative if an error occured
  */
-void
+int
 worker_execute(void (*cb)(void *), void *cb_arg, size_t arg_size, int delay);
 
 /* Can be called within a callback to get the worker thread's event base

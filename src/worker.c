@@ -114,17 +114,18 @@ exit_cb(struct evthr *thr, void *shared)
 
 /* ---------------------------- Our worker API  --------------------------- */
 
-void
+int
 worker_execute(void (*cb)(void *), void *cb_arg, size_t arg_size, int delay)
 {
-  struct worker_arg *cmdarg;
+  struct worker_arg *cmdarg = NULL;
   void *argcpy;
+  enum evthr_res res;
 
   cmdarg = calloc(1, sizeof(struct worker_arg));
   if (!cmdarg)
     {
       DPRINTF(E_LOG, L_MAIN, "Could not allocate worker_arg\n");
-      return;
+      goto error;
     }
 
   if (arg_size > 0)
@@ -133,8 +134,7 @@ worker_execute(void (*cb)(void *), void *cb_arg, size_t arg_size, int delay)
       if (!argcpy)
 	{
 	  DPRINTF(E_LOG, L_MAIN, "Out of memory\n");
-	  free(cmdarg);
-	  return;
+	  goto error;
 	}
 
       memcpy(argcpy, cb_arg, arg_size);
@@ -146,7 +146,18 @@ worker_execute(void (*cb)(void *), void *cb_arg, size_t arg_size, int delay)
   cmdarg->cb_arg = argcpy;
   cmdarg->delay = delay;
 
-  evthr_pool_defer(worker_threadpool, execute, cmdarg);
+  res = evthr_pool_defer(worker_threadpool, execute, cmdarg);
+  if (res != EVTHR_RES_OK)
+    {
+      DPRINTF(E_LOG, L_MAIN, "Error passing job to worker (code %d)\n", res);
+      goto error;
+    }
+
+  return 0;
+
+ error:
+  free(cmdarg);
+  return -1;
 }
 
 struct event_base *
@@ -158,7 +169,7 @@ worker_evbase_get(void)
 int
 worker_init(void)
 {
-  int ret;
+  enum evthr_res res;
 
   worker_threadpool = evthr_pool_wexit_new(THREADPOOL_NTHREADS, init_cb, exit_cb, NULL);
   if (!worker_threadpool)
@@ -167,8 +178,8 @@ worker_init(void)
       goto error;
     }
 
-  ret = evthr_pool_start(worker_threadpool);
-  if (ret < 0)
+  res = evthr_pool_start(worker_threadpool);
+  if (res != EVTHR_RES_OK)
     {
       DPRINTF(E_LOG, L_MAIN, "Could not spawn worker threads\n");
       goto error;

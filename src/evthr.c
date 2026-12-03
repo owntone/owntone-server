@@ -449,22 +449,22 @@ evthr_pool_wexit_new(int nthreads, evthr_init_cb init_cb, evthr_exit_cb exit_cb,
     return pool;
 }
 
-int
+enum evthr_res
 evthr_pool_start(struct evthr_pool *pool)
 {
     struct evthr *evthr = NULL;
 
     if (pool == NULL) {
-        return -1;
+        return EVTHR_RES_FATAL;
     }
 
     TAILQ_FOREACH(evthr, &pool->threads, next) {
         if (evthr_start(evthr) < 0) {
-            return -1;
+            return EVTHR_RES_FATAL;
         }
 
         usleep(5000);
     }
 
-    return 0;
+    return EVTHR_RES_OK;
 }

@@ -581,6 +581,7 @@ static void
 streaming_write(struct output_buffer *obuf)
 {
   struct encode_cmdarg ctx;
+  int ret;
 
   // No lock since this is just an early exit, it doesn't need to be accurate
   if (!streaming.wanted)
@@ -595,10 +596,17 @@ streaming_write(struct output_buffer *obuf)
 
   streaming.seqnum++;
 
-  worker_execute(encode_data_cb, &ctx, sizeof(struct encode_cmdarg), 0);
+  ret = worker_execute(encode_data_cb, &ctx, sizeof(struct encode_cmdarg), 0);
+  if (ret < 0)
+    goto error;
 
   // In case this is the last player write() we want to start streaming silence
   evtimer_add(streaming.silenceev, &streaming.silencetv);
+  return;
+
+ error:
+  outputs_buffer_free(ctx.obuf);
+  streaming.seqnum--;
 }
 
 static void
