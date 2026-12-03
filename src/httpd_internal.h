@@ -168,8 +168,10 @@ struct httpd_request {
   // or relative:
   //   [/path][?query][#fragment]
   const char *uri;
-  // URI decoded path from the request URI
+  // Path from the request URI. Not URI decoded.
   const char *path;
+  // URI decoded path from the request URI
+  const char *uri_decoded_path;
   // If the request is http://x:3689/foo/bar?key1=val1, then part_parts[0] is
   // "foo", [1] is "bar" and the rest is null. Each path_part is an allocated
   // URI decoded string.
@@ -373,6 +375,9 @@ httpd_uri_query_get(httpd_uri_parsed *parsed);
 
 const char *
 httpd_uri_path_get(httpd_uri_parsed *parsed);
+
+const char *
+httpd_uri_decoded_path_get(httpd_uri_parsed *parsed);
 
 void
 httpd_uri_path_parts_get(httpd_uri_path_parts *part_parts, httpd_uri_parsed *parsed);

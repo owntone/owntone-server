@@ -472,7 +472,7 @@ serve_file(struct httpd_request *hreq)
   if (!httpd_request_is_authorized(hreq))
     return;
 
-  ret = snprintf(path, sizeof(path), "%s%s", webroot_directory, hreq->path);
+  ret = snprintf(path, sizeof(path), "%s%s", webroot_directory, hreq->uri_decoded_path);
   if ((ret < 0) || (ret >= sizeof(path)))
     {
       DPRINTF(E_LOG, L_HTTPD, "Request exceeds PATH_MAX: %s\n", hreq->uri);

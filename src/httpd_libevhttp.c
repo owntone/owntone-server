@@ -57,6 +57,7 @@ struct httpd_uri_parsed
   struct evhttp_uri *ev_uri;
   struct evkeyvalq query;
   char *path;
+  char *uri_decoded_path;
   httpd_uri_path_parts path_parts;
 };
 
@@ -533,6 +534,7 @@ httpd_request_new(httpd_backend *backend, httpd_server *server, const char *uri,
   CHECK_NULL(L_HTTPD, hreq->out_body = evbuffer_new());
 
   hreq->path = httpd_uri_path_get(hreq->uri_parsed);
+  hreq->uri_decoded_path = httpd_uri_decoded_path_get(hreq->uri_parsed);
   hreq->query = httpd_uri_query_get(hreq->uri_parsed);
   httpd_uri_path_parts_get(&hreq->path_parts, hreq->uri_parsed);
 
@@ -940,7 +942,6 @@ httpd_uri_parsed_create_fromuri(const char *uri)
 {
   struct httpd_uri_parsed *parsed;
   const char *query;
-  char *path = NULL;
   char *path_part;
   char *ptr;
   int i;
@@ -957,11 +958,18 @@ httpd_uri_parsed_create_fromuri(const char *uri)
   if (query && strchr(query, '=') && evhttp_parse_query_str(query, &(parsed->query)) < 0)
     goto error;
 
-  path = strdup(evhttp_uri_get_path(parsed->ev_uri));
-  if (!path || !(parsed->path = evhttp_uridecode(path, 0, NULL)))
+  // parsed->path must be raw, not uri decoded, otherwise %2F will become "/"
+  // and create a false regex match in httpd_request_handler_set(), see
+  // issue #2071. The splitting into path_parsed would also fail.
+  parsed->path = strdup(evhttp_uri_get_path(parsed->ev_uri));
+  if (!parsed->path)
     goto error;
 
-  path_part = strtok_r(path, "/", &ptr);
+  parsed->uri_decoded_path = evhttp_uridecode(parsed->path, 0, NULL);
+  if (!parsed->uri_decoded_path)
+    goto error;
+
+  path_part = strtok_r(parsed->path, "/", &ptr);
   for (i = 0; (i < ARRAY_SIZE(parsed->path_parts) && path_part); i++)
     {
       parsed->path_parts[i] = evhttp_uridecode(path_part, 0, NULL);
@@ -972,11 +980,9 @@ httpd_uri_parsed_create_fromuri(const char *uri)
   if (path_part)
     goto error;
 
-  free(path);
   return parsed;
 
  error:
-  free(path);
   httpd_uri_parsed_free(parsed);
   return NULL;
 }
@@ -989,6 +995,7 @@ httpd_uri_parsed_free(httpd_uri_parsed *parsed)
   if (!parsed)
     return;
 
+  free(parsed->uri_decoded_path);
   free(parsed->path);
   for (i = 0; i < ARRAY_SIZE(parsed->path_parts); i++)
     free(parsed->path_parts[i]);
@@ -1011,6 +1018,12 @@ const char *
 httpd_uri_path_get(httpd_uri_parsed *parsed)
 {
   return parsed->path;
+}
+
+const char *
+httpd_uri_decoded_path_get(httpd_uri_parsed *parsed)
+{
+  return parsed->uri_decoded_path;
 }
 
 void
