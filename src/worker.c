@@ -118,7 +118,7 @@ int
 worker_execute(void (*cb)(void *), void *cb_arg, size_t arg_size, int delay)
 {
   struct worker_arg *cmdarg = NULL;
-  void *argcpy;
+  void *argcpy = NULL;
   enum evthr_res res;
 
   cmdarg = calloc(1, sizeof(struct worker_arg));
@@ -156,6 +156,7 @@ worker_execute(void (*cb)(void *), void *cb_arg, size_t arg_size, int delay)
   return 0;
 
  error:
+  free(argcpy);
   free(cmdarg);
   return -1;
 }
