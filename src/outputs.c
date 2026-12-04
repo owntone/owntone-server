@@ -559,10 +559,10 @@ rel_to_vol(float relvol, float master_volume)
 {
   float vol;
 
-  if (round(relvol) == 100.0)
+  if (FLOAT_TO_INT(relvol) == 100)
     return master_volume;
 
-  vol = (relvol * master_volume) / 100.0;
+  vol = (relvol * master_volume) / 100.0f;
 
   return vol;
 }
@@ -573,9 +573,9 @@ vol_to_rel(float volume, float master_volume)
   float rel;
 
   if (volume == master_volume)
-    return 100.0;
+    return 100.0f;
 
-  rel = (volume / master_volume) * 100.0;
+  rel = (volume / master_volume) * 100.0f;
 
   return rel;
 }

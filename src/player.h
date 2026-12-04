@@ -34,8 +34,8 @@ struct player_speaker_info {
   uint32_t active_remote;
   char name[255];
   char output_type[50];
-  int relvol;
-  int absvol;
+  float relvol;
+  float absvol;
   int offset_ms;
 
   enum media_format format;
@@ -58,7 +58,7 @@ struct player_status {
   char shuffle;
   char consume;
 
-  int volume;
+  float volume;
 
   /* Playlist id */
   uint32_t plid;
@@ -169,13 +169,13 @@ int
 player_playback_prev(void);
 
 int
-player_volume_set(int vol);
+player_volume_set(float vol);
 
 int
-player_volume_setrel_speaker(uint64_t id, int relvol);
+player_volume_setrel_speaker(uint64_t id, float relvol);
 
 int
-player_volume_setabs_speaker(uint64_t id, int vol);
+player_volume_setabs_speaker(uint64_t id, float vol);
 
 int
 player_volume_setraw_speaker(uint64_t id, const char *volstr);

@@ -104,6 +104,8 @@ net_is_http_or_https(const char *url);
 # define MAX(a, b) (((a) > (b)) ? (a) : (b))
 #endif
 
+#define FLOAT_TO_INT(x) ((x)>=0.0f?(int)((x)+0.5f):(int)((x)-0.5f))
+
 // If you have something like "#define MYNUMBER 3" then NTOSTR(MYNUMBER) will be
 // the string value, so "3".
 #define NTOSTR_HELPER(x) #x
