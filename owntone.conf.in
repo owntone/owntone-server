@@ -360,6 +360,8 @@ audio {
 	# Some devices spuriously disconnect during playback, and based on the
 	# device type OwnTone may attempt to reconnect. Setting this option
 	# overrides this so reconnecting is either always enabled or disabled.
+	# If the reconnection fails OwnTone will retry with increasing intervals
+	# for about 5 minutes before giving up on the device.
 #	reconnect = false
 
 	# AirPlay password
