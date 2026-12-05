@@ -1382,7 +1382,14 @@ httpd_send_error(struct httpd_request *hreq, int error, const char *reason)
 bool
 httpd_request_is_trusted(struct httpd_request *hreq)
 {
-  return httpd_backend_peer_is_trusted(hreq->backend);
+  union net_sockaddr naddr;
+  int ret;
+
+  ret = net_sockaddr_get(&naddr, hreq->peer_address, hreq->peer_port);
+  if (ret < 0)
+    return false;
+
+  return net_peer_address_is_trusted(&naddr);
 }
 
 bool

@@ -355,9 +355,6 @@ httpd_backend_input_buffer_get(httpd_backend *backend);
 int
 httpd_backend_peer_get(const char **addr, uint16_t *port, httpd_backend *backend, httpd_backend_data *backend_data);
 
-bool
-httpd_backend_peer_is_trusted(httpd_backend *backend);
-
 int
 httpd_backend_method_get(enum httpd_methods *method, httpd_backend *backend);
 
