@@ -146,7 +146,7 @@ struct speaker_attr_param
 {
   uint64_t spk_id;
 
-  int volume;
+  float volume;
   const char *volstr;
 
   bool prevent_playback;
