@@ -583,7 +583,7 @@ rcp_state_transition(struct rcp_session *s)
 	break;
 
       case RCP_STATE_SETUP_SERVER_CONNECT:
-	snprintf(buf, sizeof(buf), "%d", s->device->volume);
+	snprintf(buf, sizeof(buf), "%d", FLOAT_TO_INT(s->device->volume));
 	rcp_send(s, RCP_STATE_SETUP_VOL_SET, buf);
 	break;
 
@@ -1050,7 +1050,7 @@ rcp_session_make(struct output_device *device, int callback_id)
 
   s->devname = strdup(device->name);
   s->address = strdup(device->v4_address);
-  s->volume = device->volume;
+  s->volume = FLOAT_TO_INT(device->volume);
 
   s->next = rcp_sessions;
   rcp_sessions = s;
@@ -1242,7 +1242,7 @@ rcp_device_volume_set(struct output_device *device, int callback_id)
 
   s->callback_id = callback_id;
 
-  ret = snprintf(cmd, sizeof(cmd), "%d", device->volume);
+  ret = snprintf(cmd, sizeof(cmd), "%d", FLOAT_TO_INT(device->volume));
   if (ret < 0) {
     return 0;
   }

@@ -146,7 +146,7 @@ struct speaker_attr_param
 {
   uint64_t spk_id;
 
-  int volume;
+  float volume;
   const char *volstr;
 
   bool prevent_playback;
@@ -2706,7 +2706,7 @@ speaker_set(void *arg, int *retval)
   struct speaker_set_param *speaker_set_param = arg;
   struct output_device *device;
   uint64_t *ids;
-  int max_volume;
+  float max_volume;
   int nspk;
   int i;
 
@@ -2757,7 +2757,7 @@ speaker_enable(void *arg, int *retval)
 {
   uint64_t *id = arg;
   struct output_device *device;
-  int max_volume;
+  float max_volume;
 
   *retval = -1;
 
@@ -3109,12 +3109,9 @@ streaming_deregister(void *arg, int *retval)
 static enum command_state
 volume_set(void *arg, int *retval)
 {
-  union player_arg *cmdarg = arg;
-  int volume;
+  struct speaker_attr_param *vol_param = arg;
 
-  volume = cmdarg->intval;
-
-  *retval = outputs_volume_set(volume, device_volume_cb);
+  *retval = outputs_volume_set(vol_param->volume, device_volume_cb);
 
   if (*retval > 0)
     return COMMAND_PENDING; // async
@@ -3175,7 +3172,7 @@ volume_setraw_speaker(void *arg, int *retval)
 {
   struct speaker_attr_param *vol_param = arg;
   struct output_device *device;
-  int volume;
+  float volume;
 
   device = outputs_device_get(vol_param->spk_id);
   if (!device)
@@ -3724,33 +3721,33 @@ player_streaming_deregister(int id)
 }
 
 int
-player_volume_set(int vol)
+player_volume_set(float vol)
 {
-  union player_arg cmdarg;
+  struct speaker_attr_param vol_param;
   int ret;
 
   if (vol < 0 || vol > 100)
     {
-      DPRINTF(E_LOG, L_PLAYER, "Volume (%d) for player_volume_set is out of range\n", vol);
+      DPRINTF(E_LOG, L_PLAYER, "Volume (%.2f) for player_volume_set is out of range\n", vol);
       return -1;
     }
 
-  cmdarg.intval = vol;
+  vol_param.volume = vol;
 
-  ret = commands_exec_sync(cmdbase, volume_set, volume_generic_bh, &cmdarg);
+  ret = commands_exec_sync(cmdbase, volume_set, volume_generic_bh, &vol_param);
 
   return ret;
 }
 
 int
-player_volume_setrel_speaker(uint64_t id, int relvol)
+player_volume_setrel_speaker(uint64_t id, float relvol)
 {
   struct speaker_attr_param vol_param;
   int ret;
 
   if (relvol < 0 || relvol > 100)
     {
-      DPRINTF(E_LOG, L_PLAYER, "Volume (%d) for player_volume_setrel_speaker is out of range\n", relvol);
+      DPRINTF(E_LOG, L_PLAYER, "Volume (%.2f) for player_volume_setrel_speaker is out of range\n", relvol);
       return -1;
     }
 
@@ -3763,14 +3760,14 @@ player_volume_setrel_speaker(uint64_t id, int relvol)
 }
 
 int
-player_volume_setabs_speaker(uint64_t id, int vol)
+player_volume_setabs_speaker(uint64_t id, float vol)
 {
   struct speaker_attr_param vol_param;
   int ret;
 
   if (vol < 0 || vol > 100)
     {
-      DPRINTF(E_LOG, L_PLAYER, "Volume (%d) for player_volume_setabs_speaker is out of range\n", vol);
+      DPRINTF(E_LOG, L_PLAYER, "Volume (%.2f) for player_volume_setabs_speaker is out of range\n", vol);
       return -1;
     }
 

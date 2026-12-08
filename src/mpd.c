@@ -1067,7 +1067,7 @@ mpd_command_status(struct mpd_command_output *out, struct mpd_command_input *in,
       "playlistlength: %d\n"
       "mixrampdb: 0.000000\n"
       "state: %s\n",
-      status.volume,
+      FLOAT_TO_INT(status.volume),
       (status.repeat == REPEAT_OFF ? 0 : 1),
       status.shuffle,
       (status.repeat == REPEAT_SONG ? 1 : 0),
@@ -1235,7 +1235,7 @@ mpd_command_getvol(struct mpd_command_output *out, struct mpd_command_input *in,
   struct player_status status;
 
   player_get_status(&status);
-  evbuffer_add_printf(out->evbuf, "volume: %d\n", status.volume);
+  evbuffer_add_printf(out->evbuf, "volume: %d\n", FLOAT_TO_INT(status.volume));
   return 0;
 }
 
