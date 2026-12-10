@@ -88,12 +88,6 @@ static struct output_definition *outputs[] = {
 // Default volume (must be from 0 - 100)
 #define OUTPUTS_DEFAULT_VOLUME 50
 
-// When we stop, we keep the outputs open for a while, just in case we are
-// actually just restarting. This timeout determines how long we wait before
-// full stop.
-// (value is in seconds)
-#define OUTPUTS_STOP_TIMEOUT 10
-
 #define OUTPUTS_MAX_CALLBACKS 64
 
 struct outputs_callback_register
@@ -127,7 +121,10 @@ static bool outputs_exclusive_mode;
 
 static struct outputs_callback_register outputs_cb_register[OUTPUTS_MAX_CALLBACKS];
 static struct event *outputs_deferredev;
-static struct timeval outputs_stop_timeout = { OUTPUTS_STOP_TIMEOUT, 0 };
+// When we stop, we keep the outputs open for a while, just in case we are
+// actually just restarting. This timeout determines how long we wait before
+// full stop. Set from the config option outputs_stop_timeout (in seconds).
+static struct timeval outputs_stop_timeout;
 
 // Last element is a zero terminator
 static struct output_quality_subscription output_quality_subscriptions[OUTPUTS_MAX_QUALITY_SUBSCRIPTIONS + 1];
@@ -1357,6 +1354,13 @@ outputs_init(void)
   outputs_buffer_duration_ms = cfg_opt_getnint(start_buffer_opt, 0);
   if (outputs_buffer_duration_ms != start_buffer_opt->def.number)
     DPRINTF(E_WARN, L_PLAYER, "Output buffer duration is configured to a non-standard value %" PRIu64 "\n", outputs_buffer_duration_ms);
+
+  outputs_stop_timeout.tv_sec = cfg_getint(cfg_getsec(cfg, "general"), "outputs_stop_timeout");
+  if (outputs_stop_timeout.tv_sec < 0)
+    {
+      DPRINTF(E_FATAL, L_PLAYER, "The configuration of outputs_stop_timeout is invalid: %ld\n", (long)outputs_stop_timeout.tv_sec);
+      return -1;
+    }
 
   CHECK_NULL(L_PLAYER, outputs_deferredev = evtimer_new(evbase_player, deferred_cb, NULL));
 

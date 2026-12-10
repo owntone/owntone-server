@@ -59,6 +59,12 @@ general {
 	# selected speakers/outputs are available)
 #	speaker_autoselect = no
 
+	# When playback is paused or stopped, the speakers are kept connected
+	# for this many seconds, in case playback resumes. Some speakers, e.g.
+	# receivers, disable their remote's play button once the connection is
+	# closed. Increase this to be able to resume after a longer pause.
+#	outputs_stop_timeout = 10
+
 	# Most modern systems have a high-resolution clock, but if you are on an
 	# unusual platform and experience audio drop-outs, you can try changing
 	# this option
