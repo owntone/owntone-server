@@ -496,9 +496,24 @@ queue_item_prev(uint32_t item_id)
 
 /* ------ All this is for dealing with metadata received from the input ----- */
 
+static void
+metadata_pending_clear(void)
+{
+  int i;
+
+  for (i = 0; i < ARRAY_SIZE(metadata_pending); i++)
+    {
+      if (metadata_pending[i].metadata)
+	input_metadata_free(metadata_pending[i].metadata, 0);
+    }
+
+  memset(metadata_pending, 0, sizeof(metadata_pending));
+}
+
 static int
 metadata_pending_add(struct input_metadata *metadata, uint64_t pos)
 {
+  int oldest;
   int i;
 
   if (pos == 0)
@@ -510,10 +525,19 @@ metadata_pending_add(struct input_metadata *metadata, uint64_t pos)
 	break;
     }
 
+  // If the register is full we drop the oldest update, since the newest is the
+  // one that describes what will be playing
   if (i == ARRAY_SIZE(metadata_pending))
     {
-      DPRINTF(E_LOG, L_PLAYER, "Error, too many pending metadata updates\n");
-      return -1;
+      for (i = 0, oldest = 0; i < ARRAY_SIZE(metadata_pending); i++)
+	{
+	  if (metadata_pending[i].pos < metadata_pending[oldest].pos)
+	    oldest = i;
+	}
+
+      DPRINTF(E_WARN, L_PLAYER, "Too many pending metadata updates, dropping the oldest\n");
+      input_metadata_free(metadata_pending[oldest].metadata, 0);
+      i = oldest;
     }
 
   metadata_pending[i].pos = pos;
@@ -978,6 +1002,10 @@ session_stop(void)
     }
 
   memset(&pb_session, 0, sizeof(struct player_session));
+
+  // The positions of pending updates are relative to this session, so they
+  // would never trigger (or trigger at the wrong time) in the next one
+  metadata_pending_clear();
 }
 
 static void
