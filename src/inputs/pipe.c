@@ -1149,6 +1149,8 @@ init(void)
       pipe_listener_cb(0, NULL);
       CHECK_ERR(L_PLAYER, listener_add(pipe_listener_cb, LISTENER_DATABASE, NULL));
     }
+  else
+    pipe_thread_start(); // Reads metadata pipes (but doesn't watch for autostart)
 
   pipe_sample_rate = cfg_getint(cfg_getsec(cfg, "library"), "pipe_sample_rate");
   if (pipe_sample_rate != 44100 && pipe_sample_rate != 48000 && pipe_sample_rate != 88200 && pipe_sample_rate != 96000)
@@ -1171,10 +1173,9 @@ static void
 deinit(void)
 {
   if (pipe_autostart)
-    {
-      listener_remove(pipe_listener_cb);
-      pipe_thread_stop();
-    }
+    listener_remove(pipe_listener_cb);
+
+  pipe_thread_stop();
 
   CHECK_ERR(L_PLAYER, pthread_mutex_destroy(&pipe_metadata.prepared.lock));
 }
