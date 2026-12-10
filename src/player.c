@@ -2212,8 +2212,10 @@ playback_prev_bh(void *arg, int *retval)
   if (pb_session.playing_now->pos_ms > 0)
     history_add(pb_session.playing_now->id, pb_session.playing_now->item_id);
 
-  // Only skip to the previous song if the playing time is less than 3 seconds
-  if (pb_session.playing_now->pos_ms < 3000)
+  // Only skip to the previous song if the playing time is less than 3 seconds,
+  // or if the item has no length (a live stream, e.g. internet radio or a pipe),
+  // since restarting such an item would just continue the same stream
+  if (pb_session.playing_now->pos_ms < 3000 || pb_session.playing_now->len_ms == 0)
     queue_item = queue_item_prev(pb_session.playing_now->item_id);
   // If there is no previous item in the queue or playing time is greater than 3 seconds, restart the current item
   if (!queue_item)
