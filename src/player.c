@@ -490,7 +490,20 @@ queue_item_next(uint32_t item_id)
 static struct db_queue_item *
 queue_item_prev(uint32_t item_id)
 {
-  return db_queue_fetch_prev(item_id, shuffle);
+  struct db_queue_item *queue_item;
+  uint32_t count;
+  int ret;
+
+  queue_item = db_queue_fetch_prev(item_id, shuffle);
+  if (queue_item || repeat != REPEAT_ALL)
+    return queue_item;
+
+  // Like queue_item_next(), wrap around if repeat all is on
+  ret = db_queue_get_count(&count);
+  if (ret < 0 || count == 0)
+    return NULL;
+
+  return db_queue_fetch_bypos(count - 1, shuffle);
 }
 
 
