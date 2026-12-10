@@ -60,7 +60,6 @@
 #include "conffile.h"
 #include "listener.h"
 #include "player.h"
-#include "worker.h"
 #include "commands.h"
 
 // Maximum number of pipes to watch for data
@@ -826,8 +825,14 @@ pipe_thread_run(void *arg)
 
 
 /* --------------------------- METADATA PIPE HANDLING ----------------------- */
-/*                                Thread: worker                              */
+/*                                 Thread: pipe                               */
 
+// All metadata watch operations must run on the pipe thread, which owns
+// evbase_pipe and the watch event. Previously teardown could run on a worker
+// thread while pipe_metadata_read_cb() ran on the pipe thread, so both could
+// free the same evbuffer (and the worker could free the event under the
+// callback). The two command wrappers below are used to marshal the lifecycle
+// changes onto the pipe thread.
 static void
 pipe_metadata_watch_del(void *arg)
 {
@@ -835,6 +840,7 @@ pipe_metadata_watch_del(void *arg)
     return;
 
   evbuffer_free(pipe_metadata.evbuf);
+  pipe_metadata.evbuf = NULL;
   watch_del(pipe_metadata.pipe);
   pipe_free(pipe_metadata.pipe);
   pipe_metadata.pipe = NULL;
@@ -920,10 +926,32 @@ pipe_metadata_watch_add(void *arg)
   if (ret < 0)
     {
       evbuffer_free(pipe_metadata.evbuf);
+      pipe_metadata.evbuf = NULL;
       pipe_free(pipe_metadata.pipe);
       pipe_metadata.pipe = NULL;
       return;
     }
+}
+
+/* Commands used to run the metadata watch lifecycle on the pipe thread. The
+ * argument passed to commands_exec_async() is freed by the command machinery
+ * after the function returns, so watch_add_cmd can hand the path straight to
+ * pipe_metadata_watch_add().
+ */
+static enum command_state
+pipe_metadata_watch_del_cmd(void *arg, int *retval)
+{
+  pipe_metadata_watch_del(arg);
+  *retval = 0;
+  return COMMAND_END;
+}
+
+static enum command_state
+pipe_metadata_watch_add_cmd(void *arg, int *retval)
+{
+  pipe_metadata_watch_add(arg);
+  *retval = 0;
+  return COMMAND_END;
 }
 
 
@@ -947,6 +975,7 @@ pipe_thread_stop(void)
     return;
 
   commands_exec_sync(cmdbase, pipe_watch_update, NULL, NULL);
+  commands_exec_sync(cmdbase, pipe_metadata_watch_del_cmd, NULL, NULL);
   commands_base_destroy(cmdbase);
 
   ret = pthread_join(tid_pipe, NULL);
@@ -1042,7 +1071,13 @@ setup(struct input_source *source)
   pipe->fd = fd;
   pipe->is_autostarted = (source->id == pipe_autostart_id);
 
-  worker_execute(pipe_metadata_watch_add, source->path, strlen(source->path) + 1, 0);
+  if (cmdbase)
+    {
+      char *path = strdup(source->path);
+
+      if (path && commands_exec_async(cmdbase, pipe_metadata_watch_add_cmd, path) < 0)
+        free(path);
+    }
 
   source->input_ctx = pipe;
 
@@ -1074,8 +1109,8 @@ stop(struct input_source *source)
       commands_exec_async(cmdbase, pipe_watch_reset, cmdarg);
     }
 
-  if (pipe_metadata.pipe)
-    worker_execute(pipe_metadata_watch_del, NULL, 0, 0);
+  if (pipe_metadata.pipe && cmdbase)
+    commands_exec_async(cmdbase, pipe_metadata_watch_del_cmd, NULL);
 
   pipe_free(pipe);
 
