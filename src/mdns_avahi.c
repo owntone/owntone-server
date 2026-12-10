@@ -361,9 +361,13 @@ struct mdns_record_browser {
 
   char *name;
   char *domain;
+  char *hostname;
   struct keyval *txt_kv;
 
   int port;
+
+  // The ipv4 address from the resolver, if it only failed the connection test
+  char *fallback_address;
 };
 
 struct mdns_resolver
@@ -684,6 +688,8 @@ connection_test(int family, const char *address, const char *address_log, int po
 // fe80::/10, which (most of the time) are useless. We also check if we can make
 // a connection to the address
 // - see also https://lists.freedesktop.org/archives/avahi/2012-September/002183.html
+// Returns 0 if the address can be used, -2 if it only failed the connection
+// test, and -1 otherwise.
 static int
 address_check(const char *hostname, const AvahiAddress *addr, int port, enum mdns_options flags)
 {
@@ -717,7 +723,7 @@ address_check(const char *hostname, const AvahiAddress *addr, int port, enum mdn
   if (ret < 0)
     {
       DPRINTF(E_WARN, L_MDNS, "Ignoring announcement from %s, address %s is not connectable\n", hostname, address_log);
-      return -1;
+      return -2;
     }
 
   return 0;
@@ -746,7 +752,20 @@ browse_record_callback(AvahiRecordBrowser *b, AvahiIfIndex intf, AvahiProtocol p
     return; // Not handled - record browser lifetime too short for this to happen
 
   if (event != AVAHI_BROWSER_NEW)
-    goto out_free_record_browser;
+    {
+      // No address passed the check. If the resolver's ipv4 address only failed
+      // the connection test, the device may just be asleep or slow to answer.
+      // Use the address anyway, since we won't be told about the device again
+      // when it wakes up. Selecting it will fail until it does, like for a
+      // device that falls asleep after it was announced.
+      if (rb_data->fallback_address)
+	{
+	  DPRINTF(E_WARN, L_MDNS, "No connectable address for %s, keeping it with address %s\n", rb_data->hostname, rb_data->fallback_address);
+	  rb_data->mb->cb(rb_data->name, rb_data->mb->type, rb_data->domain, rb_data->hostname, AF_INET, rb_data->fallback_address, rb_data->port, rb_data->txt_kv);
+	}
+
+      goto out_free_record_browser;
+    }
 
   ret = avahi_address_from_record(&addr, rtype, rdata, rsize); // Not an avahi function despite the name
   if (ret < 0)
@@ -770,6 +789,8 @@ browse_record_callback(AvahiRecordBrowser *b, AvahiIfIndex intf, AvahiProtocol p
   free(rb_data->txt_kv);
   free(rb_data->name);
   free(rb_data->domain);
+  free(rb_data->hostname);
+  free(rb_data->fallback_address);
   free(rb_data);
 
   avahi_record_browser_free(b);
@@ -851,9 +872,12 @@ browse_resolve_callback(AvahiServiceResolver *r, AvahiIfIndex intf, AvahiProtoco
 
       rb_data->name = strdup(name);
       rb_data->domain = strdup(domain);
+      rb_data->hostname = strdup(hostname);
       rb_data->mb = mb;
       rb_data->port = port;
       rb_data->txt_kv = txt_kv;
+      if (ret == -2 && addr->proto == AVAHI_PROTO_INET)
+	rb_data->fallback_address = strdup(address);
 
       // We test proto and not addr->proto here, because addr might be e.g. an
       // ipv6 link-local that failed the check. The device might have a valid
