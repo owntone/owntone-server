@@ -277,10 +277,14 @@ audio {
 
 	# Mixer channel to use for volume control - ALSA only
 	# If not set, PCM will be used if available, otherwise Master.
+	# If the card has no usable hardware volume control (e.g. some I2S DACs), or
+	# the mixer channel cannot be opened, OwnTone applies the volume itself by
+	# scaling the samples (software volume).
 #	mixer = ""
 
 	# Mixer device to use for volume control - ALSA only
-	# If not set, the value for "card" will be used.
+	# If not set, the value for "card" will be used. Not needed for cards
+	# without hardware volume control.
 #	mixer_device = ""
 
 	# Enable or disable audio resampling to keep local audio in sync with
