@@ -35,6 +35,7 @@
 
 #include "airplay_events.h"
 #include "commands.h"
+#include "conffile.h"
 #include "misc.h"
 #include "logger.h"
 #include "player.h"
@@ -86,6 +87,8 @@ static pthread_t thread_id;
 static struct event_base *evbase;
 static struct commands_base *cmdbase;
 static struct airplay_events_client *airplay_events_clients;
+
+static bool airplay_events_ignore;
 
 // Forwards
 static void
@@ -559,7 +562,8 @@ incoming_cb(int fd, short what, void *arg)
 
   evbuffer_drain(client->pending, -1);
 
-  handle_event(client, event, volume);
+  if (!airplay_events_ignore)
+    handle_event(client, event, volume);
 
  respond:
   // Like an Apple sender, answer every event, so the device doesn't consider
@@ -621,6 +625,8 @@ int
 airplay_events_init(void)
 {
   int ret;
+
+  airplay_events_ignore = cfg_getbool(cfg_getsec(cfg, "airplay_shared"), "ignore_remote_commands");
 
   CHECK_NULL(L_AIRPLAY, evbase = event_base_new());
   CHECK_NULL(L_AIRPLAY, cmdbase = commands_base_new(evbase, NULL));

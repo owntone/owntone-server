@@ -339,6 +339,9 @@ audio {
 	# made from that tile. Set to false if you don't want that. Commands made
 	# on the receiver itself (touch, Siri) and its volume changes still work.
 #	mediaremote = true
+
+	# Ignore AirPlay 2 remote commands from receivers
+#	ignore_remote_commands = false
 #}
 
 # AirPlay per device settings
