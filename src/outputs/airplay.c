@@ -3144,17 +3144,22 @@ payload_make_setup_stream(struct evrtsp_request *req, struct airplay_session *se
   size_t len;
   int ret;
 
+  int sample_rate = session->master_session ? session->master_session->quality.sample_rate : AIRPLAY_QUALITY_SAMPLE_RATE_DEFAULT;
+
   stream = plist_new_dict();
-  wplist_dict_add_uint(stream, "audioFormat", 262144); // 0x40000 ALAC/44100/16/2
+  if (sample_rate == 48000)
+    wplist_dict_add_uint(stream, "audioFormat", 0x100000); // ALAC/48000/16/2
+  else
+    wplist_dict_add_uint(stream, "audioFormat", 0x40000); // ALAC/44100/16/2
   wplist_dict_add_string(stream, "audioMode", "default");
   wplist_dict_add_uint(stream, "controlPort", session->control_svc->port);
   wplist_dict_add_uint(stream, "ct", 2); // Compression type, 1 LPCM, 2 ALAC, 3 AAC, 4 AAC ELD, 32 OPUS
   wplist_dict_add_bool(stream, "isMedia", true); // ?
-  wplist_dict_add_uint(stream, "latencyMax", 88200); // TODO how do these latencys work?
-  wplist_dict_add_uint(stream, "latencyMin", 11025); // AIRPLAY_AUDIO_LATENCY_MS in samples, see comment in rtp_sync_packet_next()
+  wplist_dict_add_uint(stream, "latencyMax", 2 * sample_rate); // TODO how do these latencys work?
+  wplist_dict_add_uint(stream, "latencyMin", AIRPLAY_AUDIO_LATENCY_MS * sample_rate / 1000); // AIRPLAY_AUDIO_LATENCY_MS in samples, see comment in rtp_sync_packet_next()
   wplist_dict_add_data(stream, "shk", session->shared_secret, AIRPLAY_AUDIO_KEY_LEN);
   wplist_dict_add_uint(stream, "spf", AIRPLAY_SAMPLES_PER_PACKET); // frames per packet
-  wplist_dict_add_uint(stream, "sr", AIRPLAY_QUALITY_SAMPLE_RATE_DEFAULT); // sample rate
+  wplist_dict_add_uint(stream, "sr", sample_rate); // sample rate
   wplist_dict_add_uint(stream, "type", AIRPLAY_RTP_PAYLOADTYPE); // RTP type, 0x60 = 96 real time, 103 buffered
   wplist_dict_add_bool(stream, "supportsDynamicStreamID", false);
   wplist_dict_add_uint(stream, "streamConnectionID", session->session_id); // Hopefully fine since we have one stream per session
@@ -4616,8 +4621,13 @@ airplay_device_cb(const char *name, const char *type, const char *domain, const 
 
   keyval_clear(&features_kv);
 
-  // Only default audio quality supported so far
+  // ALAC 16 bit stereo at 44100 (default) or 48000 Hz, the latter avoids
+  // resampling sources that are already 48 kHz
   device->quality.sample_rate = AIRPLAY_QUALITY_SAMPLE_RATE_DEFAULT;
+  if (devcfg && cfg_getint(devcfg, "sample_rate") == 48000)
+    device->quality.sample_rate = 48000;
+  else if (devcfg && cfg_getint(devcfg, "sample_rate") != AIRPLAY_QUALITY_SAMPLE_RATE_DEFAULT)
+    DPRINTF(E_LOG, L_AIRPLAY, "Unsupported sample_rate %ld for '%s', using %d\n", cfg_getint(devcfg, "sample_rate"), name, AIRPLAY_QUALITY_SAMPLE_RATE_DEFAULT);
   device->quality.bits_per_sample = AIRPLAY_QUALITY_BITS_PER_SAMPLE_DEFAULT;
   device->quality.channels = AIRPLAY_QUALITY_CHANNELS_DEFAULT;
 

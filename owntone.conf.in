@@ -373,6 +373,11 @@ audio {
 
 	# Name used in the speaker list, overrides name from the device
 #	nickname = "My speaker name"
+
+	# Sample rate of the ALAC stream sent to this device (AirPlay 2 only):
+	# 44100 (default) or 48000. 48000 avoids resampling when the source
+	# is already 48 kHz, e.g. a pipe fed from a PC sound card.
+#	sample_rate = 44100
 #}
 
 # Chromecast settings
