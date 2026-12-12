@@ -1216,7 +1216,7 @@ master_session_make(struct media_quality *quality, bool use_ptp)
       goto error;
     }
 
-  encode_args.src_ctx = transcode_decode_setup_raw(XCODE_PCM16, quality);
+  encode_args.src_ctx = transcode_decode_setup_raw((quality->bits_per_sample == 32) ? XCODE_PCM32 : XCODE_PCM16, quality);
   if (!encode_args.src_ctx)
     {
       DPRINTF(E_LOG, L_AIRPLAY, "Could not create decoding context\n");
@@ -3145,12 +3145,18 @@ payload_make_setup_stream(struct evrtsp_request *req, struct airplay_session *se
   int ret;
 
   int sample_rate = session->master_session ? session->master_session->quality.sample_rate : AIRPLAY_QUALITY_SAMPLE_RATE_DEFAULT;
+  bool is_24bit = session->master_session && session->master_session->quality.bits_per_sample == 32;
+  uint64_t audio_format;
+
+  // See table above: ALAC/44100/16/2 0x40000, ALAC/44100/24/2 0x80000,
+  // ALAC/48000/16/2 0x100000, ALAC/48000/24/2 0x200000
+  if (sample_rate == 48000)
+    audio_format = is_24bit ? 0x200000 : 0x100000;
+  else
+    audio_format = is_24bit ? 0x80000 : 0x40000;
 
   stream = plist_new_dict();
-  if (sample_rate == 48000)
-    wplist_dict_add_uint(stream, "audioFormat", 0x100000); // ALAC/48000/16/2
-  else
-    wplist_dict_add_uint(stream, "audioFormat", 0x40000); // ALAC/44100/16/2
+  wplist_dict_add_uint(stream, "audioFormat", audio_format);
   wplist_dict_add_string(stream, "audioMode", "default");
   wplist_dict_add_uint(stream, "controlPort", session->control_svc->port);
   wplist_dict_add_uint(stream, "ct", 2); // Compression type, 1 LPCM, 2 ALAC, 3 AAC, 4 AAC ELD, 32 OPUS
@@ -4628,7 +4634,14 @@ airplay_device_cb(const char *name, const char *type, const char *domain, const 
     device->quality.sample_rate = 48000;
   else if (devcfg && cfg_getint(devcfg, "sample_rate") != AIRPLAY_QUALITY_SAMPLE_RATE_DEFAULT)
     DPRINTF(E_LOG, L_AIRPLAY, "Unsupported sample_rate %ld for '%s', using %d\n", cfg_getint(devcfg, "sample_rate"), name, AIRPLAY_QUALITY_SAMPLE_RATE_DEFAULT);
+
+  // ALAC 24 bit: OwnTone carries 24 bit audio in 32 bit samples, so the device
+  // subscribes to 32 bit PCM and the ALAC encoder keeps the top 24 bits
   device->quality.bits_per_sample = AIRPLAY_QUALITY_BITS_PER_SAMPLE_DEFAULT;
+  if (devcfg && cfg_getint(devcfg, "bits_per_sample") == 24)
+    device->quality.bits_per_sample = 32;
+  else if (devcfg && cfg_getint(devcfg, "bits_per_sample") != AIRPLAY_QUALITY_BITS_PER_SAMPLE_DEFAULT)
+    DPRINTF(E_LOG, L_AIRPLAY, "Unsupported bits_per_sample %ld for '%s', using %d\n", cfg_getint(devcfg, "bits_per_sample"), name, AIRPLAY_QUALITY_BITS_PER_SAMPLE_DEFAULT);
   device->quality.channels = AIRPLAY_QUALITY_CHANNELS_DEFAULT;
 
   if (!quality_is_equal(&device->quality, &airplay_quality_default))

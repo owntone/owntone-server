@@ -295,7 +295,8 @@ init_settings(struct settings_ctx *settings, enum transcode_profile profile, str
 	settings->encode_audio = true;
 	settings->format = "data"; // Means we get the raw packet from the encoder, no muxing
 	settings->audio_codec = AV_CODEC_ID_ALAC;
-	settings->sample_format = AV_SAMPLE_FMT_S16P;
+	// 24 bit audio is carried in 32 bit samples, see airplay.c
+	settings->sample_format = (quality && quality->bits_per_sample == 32) ? AV_SAMPLE_FMT_S32P : AV_SAMPLE_FMT_S16P;
 	settings->frame_size = 352;
 	break;
 
@@ -670,6 +671,10 @@ stream_add(struct encode_ctx *ctx, struct stream_ctx *s, enum AVCodecID codec_id
   // an issue because outputs/cast.c relies on 20 ms frames)
   if (codec_id == AV_CODEC_ID_OPUS)
     av_dict_set(&options, "frame_duration", "20", 0);
+
+  // For ALAC from 32 bit samples we want 24 bit output (the most ALAC supports)
+  if (codec_id == AV_CODEC_ID_ALAC && s->codec->sample_fmt == AV_SAMPLE_FMT_S32P)
+    s->codec->bits_per_raw_sample = 24;
 
   ret = avcodec_open2(s->codec, NULL, &options);
   if (ret < 0)
