@@ -122,6 +122,7 @@ static cfg_opt_t sec_library[] =
     CFG_BOOL("pipe_autostart", cfg_true, CFGF_NONE),
     CFG_INT("pipe_sample_rate", 44100, CFGF_NONE),
     CFG_INT("pipe_bits_per_sample", 16, CFGF_NONE),
+    CFG_INT("pipe_live_max_ms", 0, CFGF_NONE),
     CFG_BOOL("rating_updates", cfg_false, CFGF_NONE),
     CFG_BOOL("read_rating", cfg_false, CFGF_NONE),
     CFG_BOOL("write_rating", cfg_false, CFGF_NONE),

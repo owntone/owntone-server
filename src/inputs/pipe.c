@@ -146,6 +146,7 @@ static int pipe_sample_rate;
 static int pipe_bits_per_sample;
 // From config - should we watch library pipes for data or only start on request
 static int pipe_autostart;
+static int pipe_live_max_ms;
 // The mfi id of the pipe autostarted by the pipe thread
 static int pipe_autostart_id;
 
@@ -1117,6 +1118,20 @@ play(struct input_source *source)
 
   input_write(source->evbuf, &source->quality, flags);
 
+  // Live mode: never let more than pipe_live_max_ms of audio queue up, so
+  // startup backlog and clock drift between sender and player cannot add delay
+  if (pipe_live_max_ms > 0)
+    {
+      static size_t dropped_total;
+      size_t max_bytes = STOB((size_t)source->quality.sample_rate * pipe_live_max_ms / 1000, source->quality.bits_per_sample, source->quality.channels);
+      size_t dropped = input_trim_backlog(max_bytes, STOB(1, source->quality.bits_per_sample, source->quality.channels));
+      if (dropped)
+	{
+	  dropped_total += dropped;
+	  DPRINTF(E_INFO, L_PLAYER, "Pipe live mode dropped %zu bytes of backlog (total %zu)\n", dropped, dropped_total);
+	}
+    }
+
   return 0;
 }
 
@@ -1158,6 +1173,7 @@ init(void)
     }
 
   pipe_bits_per_sample = cfg_getint(cfg_getsec(cfg, "library"), "pipe_bits_per_sample");
+  pipe_live_max_ms = cfg_getint(cfg_getsec(cfg, "library"), "pipe_live_max_ms");
   if (pipe_bits_per_sample != 16 && pipe_bits_per_sample != 32)
     {
       DPRINTF(E_FATAL, L_PLAYER, "The configuration of pipe_bits_per_sample is invalid: %d\n", pipe_bits_per_sample);

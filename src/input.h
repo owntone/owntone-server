@@ -162,6 +162,15 @@ input_write(struct evbuffer *evbuf, struct media_quality *quality, short flags);
 int
 input_wait(void);
 
+/*
+ * Live inputs (e.g. a pipe fed by a sound card) can call this to cap how much
+ * audio is queued for the player. Older audio beyond max_bytes is dropped so
+ * delay cannot build up. Only acts when no markers are pending.
+ * @return bytes dropped
+ */
+size_t
+input_trim_backlog(size_t max_bytes, size_t frame_size);
+
 /* ---------------------- Interface towards player thread ------------------- */
 /*                                Thread: player                              */
 
