@@ -2502,6 +2502,21 @@ packet_send(struct airplay_session *session, struct rtp_packet *pkt)
       sent = send(session->server_fd, buf, buf_len, 0);
     }
 
+  if (sent < 0 && (errno == ENETUNREACH || errno == EHOSTUNREACH || errno == ENOBUFS || errno == EAGAIN || errno == EWOULDBLOCK))
+    {
+      // Transient network hiccup (e.g. WSL mirrored networking briefly drops
+      // the route). Treat it as a lost packet: the receiver asks for a
+      // retransmit, so there is no need to tear down the whole session.
+      static time_t last_logged;
+      time_t now = time(NULL);
+      if (now != last_logged)
+	{
+	  DPRINTF(E_WARN, L_AIRPLAY, "Transient send error for '%s': %s (packet dropped, session kept)\n", session->devname, strerror(errno));
+	  last_logged = now;
+	}
+      return 0;
+    }
+
   if (sent < 0)
     {
       DPRINTF(E_LOG, L_AIRPLAY, "Send error for '%s': %s\n", session->devname, strerror(errno));
