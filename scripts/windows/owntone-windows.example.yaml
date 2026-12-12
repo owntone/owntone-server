@@ -1,0 +1,50 @@
+# Settings for streaming Windows PC audio to OwnTone in WSL.
+# See docs/advanced/windows-pc-audio.md.
+#
+# Copy this file to %APPDATA%\owntone-windows\owntone-windows.yaml (the installer
+# does that for you), then edit it. Every setting is optional: anything
+# missing uses the default shown here. Command line flags of the scripts
+# override this file. optimize_settings.ps1 writes its results back here.
+#
+# This is the one place to edit. The Windows scripts read it directly, and
+# apply_settings.ps1 copies the matching values into WSL: OwnTone's own
+# owntone.conf (OwnTone itself keeps its native format) and the bridge
+# service. Run apply_settings.ps1 after editing.
+
+owntone:
+  host: 127.0.0.1          # where OwnTone's web interface/API is reached from Windows
+  web_port: 3689           # OwnTone's HTTP port ("port" in owntone.conf)
+  start_buffer_ms: 500     # AirPlay buffer = delay; raise it if you hear crackles
+  pipe_live_max_ms: 150    # cap on queued live audio, keeps the delay from growing
+
+wsl:
+  distro: ""               # WSL distro running OwnTone; empty = the default distro
+  # systemd services to start before streaming; missing ones are skipped
+  services: [avahi-daemon, owntone, forward_pc_audio]
+
+bridge:
+  port: 5555               # TCP port the WSL bridge listens on (127.0.0.1 only)
+  pipe: /srv/music/PC Audio  # named pipe in the OwnTone library that the bridge writes to
+
+speaker:
+  name: ""                 # AirPlay speaker to play on, as shown in OwnTone
+  id: ""                   # filled in automatically from the name
+  reconnect: false         # false: a phone can take the speaker over without the PC grabbing it back
+
+capture:
+  device: ""               # output device to capture (part of its name); empty = default output
+  rate: 44100              # 44100 or 48000; apply_settings sets pipe_sample_rate and the speaker's sample_rate to match
+  bits: 16                 # 16, or 32 for 24 bit ALAC; apply_settings sets pipe_bits_per_sample and bits_per_sample to match
+  quality: VHQ             # soxr resampler quality: QQ, LQ, MQ, HQ, VHQ
+  headroom_db: 1.0         # level reduction before resampling; 0 when no resampling happens
+  dither: true             # TPDF dither when reducing bit depth
+  block_ms: 10             # capture/send block size
+  volume_sync: true        # Windows volume keys control the speaker volume
+
+tray:
+  autostart_stream: true   # start streaming when the tray app starts
+
+optimizer:
+  buffers: [300, 400, 500, 750, 1000]  # start_buffer_ms values to try, lowest first
+  test_seconds: 30         # how long to test each value
+  wifi_margin: true        # on Wi-Fi, use one value above the lowest stable one

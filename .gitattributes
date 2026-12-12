@@ -1,0 +1,4 @@
+# Files that run inside WSL (Linux) keep LF line endings on Windows checkouts
+scripts/windows/helpers/*.sh text eol=lf
+scripts/windows/helpers/*.service text eol=lf
+scripts/windows/helpers/*.py text eol=lf

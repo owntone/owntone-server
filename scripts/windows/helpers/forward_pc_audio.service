@@ -1,0 +1,21 @@
+# Helper (systemd service inside WSL): forwards the PC audio arriving from
+# Windows over TCP into OwnTone's pipe, so OwnTone can play it.
+# Installed by build_owntone_in_wsl.sh; starts with WSL. See
+# docs/advanced/windows-pc-audio.md.
+# Port and pipe come from /etc/default/forward_pc_audio, which
+# apply_settings.ps1 writes from owntone-windows.yaml (bridge.port, bridge.pipe).
+# Install: copy to /etc/systemd/system/, then
+#   systemctl enable --now forward_pc_audio
+[Unit]
+Description=Write PC audio from Windows (TCP) into the OwnTone pipe
+After=owntone.service
+
+[Service]
+Environment="BRIDGE_PORT=5555" "BRIDGE_PIPE=/srv/music/PC Audio"
+EnvironmentFile=-/etc/default/forward_pc_audio
+ExecStart=/usr/bin/socat -u TCP-LISTEN:${BRIDGE_PORT},bind=127.0.0.1,reuseaddr,fork,nodelay "OPEN:${BRIDGE_PIPE},wronly"
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
