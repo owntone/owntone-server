@@ -13,6 +13,7 @@ platforms. These can save you some work and make it easier to stay up to date:
 |OpenWrt               | Run `opkg install libwebsockets-full owntone`
 |Docker / Podman       | See [official image](https://github.com/owntone/owntone-container)
 |FreeBSD               | Run `pkg install owntone` (See: [FreeBSD ports](https://cgit.freebsd.org/ports/tree/audio/owntone))
+|Windows 10/11 (WSL2)  | From a clone of this repository, in `scripts\windows`: 1. `setup_windows.ps1`, 2. `optimize_settings.ps1` (optional), 3. `start_tray_icon.py`<br>(See: [Windows PC Audio via WSL](advanced/windows-pc-audio.md))
 
 OwnTone is not in the official Debian repositories due to lack of Debian
 maintainer and Debian policy difficulties concerning the web UI, see

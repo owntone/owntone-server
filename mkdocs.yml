@@ -171,6 +171,7 @@ nav:
       - Radio Streams: advanced/radio-streams.md
       - Remote Access: advanced/remote-access.md
       - Multiple Instances: advanced/multiple-instances.md
+      - Windows PC Audio via WSL: advanced/windows-pc-audio.md
     - Development: development.md
     - Changelog: changelog.md
   - JSON API: json-api.md
