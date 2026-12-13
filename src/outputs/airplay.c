@@ -3334,13 +3334,6 @@ payload_make_setup_session_ptp(struct evrtsp_request *req, struct airplay_sessio
   if (session->local_v6_address)
     plist_array_append_item(addresses, plist_new_string(session->local_v6_address));
 
-  //timingpeerinfo = plist_new_dict();
-  //wplist_dict_add_string(timingpeerinfo, "ID", airplay_ptp_clock_uuid); // iOS sends a UUID, but where does it come from?
-  //wplist_dict_add_uint(timingpeerinfo, "DeviceType", 0);
-  //wplist_dict_add_int(timingpeerinfo, "ClockID", (int64_t)ptpd_clock_id_get()); // ClockID in plist is signed, so e.g. 0xf842885f71750008 -> -557733460333756408
-  //wplist_dict_add_bool(timingpeerinfo, "SupportsClockPortMatchingOverride", false); // iOS says true, no idea what it means
-  //plist_dict_set_item(timingpeerinfo, "Addresses", addresses);
-
   // ClockID in plist is signed, so e.g. 0xf842885f71750008 -> -557733460333756408
   timingpeerinfo = timing_peer_dict_make(airplay_ptp_clock_uuid, (int64_t)ptpd_clock_id_get(), addresses);
 
