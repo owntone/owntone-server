@@ -1656,8 +1656,9 @@ session_make(struct output_device *device, int callback_id)
   session->supports_auth_setup = extra->supports_auth_setup;
   session->wanted_metadata = extra->wanted_metadata;
   session->supports_encryption = extra->supports_encryption;
-  session->supports_setpeersx = extra->supports_setpeersx;  
-// MediaRemote can be turned off in the config, e.g. so that the receivers
+  session->supports_setpeersx = extra->supports_setpeersx;
+
+  // MediaRemote can be turned off in the config, e.g. so that the receivers
   // don't show their own now playing tile on Apple devices
   session->mrp_unsupported = !extra->supports_mrp || !cfg_getbool(cfg_getsec(cfg, "airplay_shared"), "mediaremote");
 
@@ -3206,7 +3207,6 @@ timing_peer_dict_make(const char *id, int64_t clock_id, plist_t addresses)
  * form fixes AudioAccessory11,1. See #2063 / music-assistant/airplay-cli#100.
  */
 static int
-
 
 payload_make_setpeersx(struct evrtsp_request *req, struct airplay_session *session, void *arg)
 {
