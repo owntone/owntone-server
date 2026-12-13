@@ -209,6 +209,9 @@ struct airplay_extra
   bool supports_encryption;
   bool supports_mrp;
   bool use_ptp;
+  // HomePod mini 2 (and current Apple senders) need SETPEERSX for PTP clock
+  // negotiation; bare SETPEERS leaves the receiver silent. See #2063.
+  bool supports_setpeersx;
 };
 
 struct airplay_master_session
@@ -258,6 +261,7 @@ struct airplay_session
   bool req_has_auth;
   bool supports_auth_setup;
   bool supports_encryption;
+  bool supports_setpeersx;
 
   struct event *deferredev;
 
@@ -1652,7 +1656,8 @@ session_make(struct output_device *device, int callback_id)
   session->supports_auth_setup = extra->supports_auth_setup;
   session->wanted_metadata = extra->wanted_metadata;
   session->supports_encryption = extra->supports_encryption;
-  // MediaRemote can be turned off in the config, e.g. so that the receivers
+  session->supports_setpeersx = extra->supports_setpeersx;  
+// MediaRemote can be turned off in the config, e.g. so that the receivers
   // don't show their own now playing tile on Apple devices
   session->mrp_unsupported = !extra->supports_mrp || !cfg_getbool(cfg_getsec(cfg, "airplay_shared"), "mediaremote");
 
@@ -3181,17 +3186,84 @@ payload_make_record(struct evrtsp_request *req, struct airplay_session *session,
   return 0;
 }
 
+/* Build one timing-peer dict for SETUP / SETPEERSX. clock_id 0 omits ClockID. */
+static plist_t
+timing_peer_dict_make(const char *id, int64_t clock_id, plist_t addresses)
+{
+  plist_t peer;
+  peer = plist_new_dict();
+  wplist_dict_add_string(peer, "ID", id);
+  wplist_dict_add_uint(peer, "DeviceType", 0);
+  if (clock_id != 0)
+    wplist_dict_add_int(peer, "ClockID", clock_id);
+  wplist_dict_add_bool(peer, "SupportsClockPortMatchingOverride", false);
+  plist_dict_set_item(peer, "Addresses", addresses);
+  return peer;
+}
+
+/* HomePod mini 2 stays silent on bare SETPEERS (no Delay_Req). Current Apple
+ * senders use SETPEERSX with timing-peer dicts; Music Assistant confirmed that
+ * form fixes AudioAccessory11,1. See #2063 / music-assistant/airplay-cli#100.
+ */
+static int
+
+
+payload_make_setpeersx(struct evrtsp_request *req, struct airplay_session *session, void *arg)
+{
+  plist_t root;
+  plist_t sender_addrs;
+  plist_t receiver_addrs;
+  plist_t sender;
+  plist_t receiver;
+  char receiver_id[37];
+  uint8_t *data;
+  size_t len;
+  int ret;
+  if (!session->master_session->use_ptp || !session->supports_setpeersx)
+    return 1; // Skip to bare SETPEERS (or next request)
+  sender_addrs = plist_new_array();
+  if (session->local_v4_address)
+    plist_array_append_item(sender_addrs, plist_new_string(session->local_v4_address));
+  if (session->local_v6_address)
+    plist_array_append_item(sender_addrs, plist_new_string(session->local_v6_address));
+  // Must have at least one sender address to advertise
+  if (plist_array_get_size(sender_addrs) == 0)
+    {
+      plist_free(sender_addrs);
+      DPRINTF(E_LOG, L_AIRPLAY, "SETPEERSX: no local address for '%s'\n", session->devname);
+      return -1;
+    }
+  receiver_addrs = plist_new_array();
+  plist_array_append_item(receiver_addrs, plist_new_string(session->address));
+  uuid_make(receiver_id);
+  sender = timing_peer_dict_make(airplay_ptp_clock_uuid, (int64_t)ptpd_clock_id_get(), sender_addrs);
+  receiver = timing_peer_dict_make(receiver_id, 0, receiver_addrs);
+  root = plist_new_array();
+  plist_array_append_item(root, sender);
+  plist_array_append_item(root, receiver);
+  ret = wplist_to_bin(&data, &len, root);
+  plist_free(root);
+  if (ret < 0)
+    return -1;
+  evbuffer_add(req->output_buffer, data, len);
+  free(data);
+  return 0;
+}
+
 static int
 payload_make_setpeers(struct evrtsp_request *req, struct airplay_session *session, void *arg)
 {
   uint8_t *data;
   size_t len;
   int ret;
+  plist_t root;
 
   if (!session->master_session->use_ptp)
     return 1; // Skip to next request
 
-  plist_t root;
+  // Apple / bit-52 devices already got SETPEERSX above
+  if (session->supports_setpeersx)
+    return 1;  
 
   root = plist_new_array();
 
@@ -3208,6 +3280,7 @@ payload_make_setpeers(struct evrtsp_request *req, struct airplay_session *sessio
     return -1;
 
   evbuffer_add(req->output_buffer, data, len);
+  free(data);
 
   return 0;
 }
@@ -3261,12 +3334,15 @@ payload_make_setup_session_ptp(struct evrtsp_request *req, struct airplay_sessio
   if (session->local_v6_address)
     plist_array_append_item(addresses, plist_new_string(session->local_v6_address));
 
-  timingpeerinfo = plist_new_dict();
-  wplist_dict_add_string(timingpeerinfo, "ID", airplay_ptp_clock_uuid); // iOS sends a UUID, but where does it come from?
-  wplist_dict_add_uint(timingpeerinfo, "DeviceType", 0);
-  wplist_dict_add_int(timingpeerinfo, "ClockID", (int64_t)ptpd_clock_id_get()); // ClockID in plist is signed, so e.g. 0xf842885f71750008 -> -557733460333756408
-  wplist_dict_add_bool(timingpeerinfo, "SupportsClockPortMatchingOverride", false); // iOS says true, no idea what it means
-  plist_dict_set_item(timingpeerinfo, "Addresses", addresses);
+  //timingpeerinfo = plist_new_dict();
+  //wplist_dict_add_string(timingpeerinfo, "ID", airplay_ptp_clock_uuid); // iOS sends a UUID, but where does it come from?
+  //wplist_dict_add_uint(timingpeerinfo, "DeviceType", 0);
+  //wplist_dict_add_int(timingpeerinfo, "ClockID", (int64_t)ptpd_clock_id_get()); // ClockID in plist is signed, so e.g. 0xf842885f71750008 -> -557733460333756408
+  //wplist_dict_add_bool(timingpeerinfo, "SupportsClockPortMatchingOverride", false); // iOS says true, no idea what it means
+  //plist_dict_set_item(timingpeerinfo, "Addresses", addresses);
+
+  // ClockID in plist is signed, so e.g. 0xf842885f71750008 -> -557733460333756408
+  timingpeerinfo = timing_peer_dict_make(airplay_ptp_clock_uuid, (int64_t)ptpd_clock_id_get(), addresses);
 
   timingpeerlist = plist_new_array();
   plist_array_append_item(timingpeerlist, plist_copy(timingpeerinfo));
@@ -3292,6 +3368,7 @@ payload_make_setup_session_ptp(struct evrtsp_request *req, struct airplay_sessio
     return -1;
 
   evbuffer_add(req->output_buffer, data, len);
+  free(data);
 
   return 0;
 }
@@ -4166,7 +4243,7 @@ static struct airplay_seq_definition airplay_seq_definition[] =
 
 // The size of the second array dimension MUST at least be the size of largest
 // sequence + 1, because then we can count on a zero terminator when iterating
-static struct airplay_seq_request airplay_seq_request[][7] =
+static struct airplay_seq_request airplay_seq_request[][8] =
 {
   {
     { AIRPLAY_SEQ_START, "GET /info", EVRTSP_REQ_GET, NULL, response_handler_info_start, NULL, "/info", false },
@@ -4179,6 +4256,8 @@ static struct airplay_seq_request airplay_seq_request[][7] =
     // and a WWW-Authenticate header, and then we may need re-run with password auth
     { AIRPLAY_SEQ_START_PLAYBACK, "SETUP (session)", EVRTSP_REQ_SETUP, payload_make_setup_session, response_handler_setup_session, "application/x-apple-binary-plist", NULL, true },
     { AIRPLAY_SEQ_START_PLAYBACK, "RECORD", EVRTSP_REQ_RECORD, payload_make_record, response_handler_record, NULL, NULL, false },
+    // One of SETPEERSX / SETPEERS is skipped by payload_make_* based on the device
+    { AIRPLAY_SEQ_START_PLAYBACK, "SETPEERSX", EVRTSP_REQ_SETPEERSX, payload_make_setpeersx, NULL, "application/x-apple-binary-plist", NULL, false },    
     { AIRPLAY_SEQ_START_PLAYBACK, "SETPEERS", EVRTSP_REQ_SETPEERS, payload_make_setpeers, NULL, "/peer-list-changed", NULL, false },
     { AIRPLAY_SEQ_START_PLAYBACK, "SETUP (stream)", EVRTSP_REQ_SETUP, payload_make_setup_stream, response_handler_setup_stream, "application/x-apple-binary-plist", NULL, false },
     // Some devices (e.g. Sonos Symfonisk) don't register the volume if it isn't last
@@ -4610,6 +4689,8 @@ airplay_device_cb(const char *name, const char *type, const char *domain, const 
     extra->supports_auth_setup = 1;
   if (keyval_get(&features_kv, "SupportsPTP") && !(devcfg && cfg_getbool(devcfg, "ptp_disable")) && !airplay_ptp_is_disabled)
     extra->use_ptp = 1;
+  if (keyval_get(&features_kv, "SupportsSetPeersExtendedMessage"))
+    extra->supports_setpeersx = 1;	
 
   // Currently always true since no SupportsCoreUtilsPairingAndEncryption means we fall back to RAOP
   extra->supports_encryption = 1;
@@ -4643,6 +4724,13 @@ airplay_device_cb(const char *name, const char *type, const char *domain, const 
     extra->devtype = AIRPLAY_DEV_HOMEPOD;
   else if (*p == '\0')
     DPRINTF(E_WARN, L_AIRPLAY, "AirPlay device '%s': am has no value\n", name);
+
+  // Current Apple receivers need SETPEERSX for reliable PTP (HomePod mini 2
+  // stays silent on bare SETPEERS even when feature bit 52 is set).
+  if (extra->devtype == AIRPLAY_DEV_HOMEPOD
+      || extra->devtype == AIRPLAY_DEV_APPLETV
+      || extra->devtype == AIRPLAY_DEV_APPLETV4)
+    extra->supports_setpeersx = 1;
 
   // If the user didn't set any reconnect setting we enable for Apple TV and
   // HomePods due to https://github.com/owntone/owntone-server/issues/734
