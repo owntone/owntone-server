@@ -150,6 +150,7 @@ nav:
       - Browser: control-clients/web.md
       - API and CLI: control-clients/cli-api.md
       - Smartwatch: control-clients/smartwatch.md
+      - Custom UIs: control-clients/custom-ui.md
     - Audio Outputs:
       - AirPlay: audio-outputs/airplay.md
       - Chromecast: audio-outputs/chromecast.md
