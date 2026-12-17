@@ -211,11 +211,29 @@
       "tabs": {
         "albums": "Albums",
         "artists": "Artists",
+        "carousel": "Cover Flow",
         "composers": "Composers",
         "genres": "Genres",
         "history": "History",
         "spotify": "Spotify"
       }
+    },
+    "album-carousel": {
+      "empty": "No albums found.",
+      "loading": "Loading album details…",
+      "next": "Next Albums",
+      "previous": "Previous Albums",
+      "rest": "The Rest",
+      "sort": {
+        "added": "Recently Added",
+        "artist": "Artist",
+        "composer": "Composer",
+        "genre": "Genre",
+        "played": "Recently Played",
+        "title": "Album Title",
+        "year": "Year"
+      },
+      "title": "Album Covers"
     },
     "outputs": {
       "title": "Outputs"

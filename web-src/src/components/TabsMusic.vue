@@ -27,6 +27,11 @@ const links = computed(() => {
       to: { name: 'music-albums' }
     },
     {
+      icon: 'view-carousel',
+      key: 'page.music.tabs.carousel',
+      to: { name: 'music-album-carousel' }
+    },
+    {
       icon: 'speaker',
       key: 'page.music.tabs.genres',
       to: { name: 'music-genres' }
