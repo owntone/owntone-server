@@ -3,6 +3,7 @@ import PageAbout from '@/pages/PageAbout.vue'
 import PageAlbum from '@/pages/PageAlbum.vue'
 import PageAlbumSpotify from '@/pages/PageAlbumSpotify.vue'
 import PageAlbums from '@/pages/PageAlbums.vue'
+import PageAlbumCarousel from '@/pages/PageAlbumCarousel.vue'
 import PageArtist from '@/pages/PageArtist.vue'
 import PageArtistSpotify from '@/pages/PageArtistSpotify.vue'
 import PageArtistTracks from '@/pages/PageArtistTracks.vue'
@@ -62,6 +63,11 @@ export const router = createRouter({
       component: PageAlbums,
       name: 'music-albums',
       path: '/music/albums'
+    },
+    {
+      component: PageAlbumCarousel,
+      name: 'music-album-carousel',
+      path: '/music/albums/carousel'
     },
     {
       component: PageArtist,
