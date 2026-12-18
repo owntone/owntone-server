@@ -131,6 +131,9 @@ client_remove(struct airplay_events_client *client)
 	iter->next = client->next;
     }
 
+  if (client->fd >= 0)
+    close(client->fd);
+
   client_free(client);
 }
 
