@@ -119,6 +119,12 @@
 // after this number of seconds. When this feature was added, we had an issue
 // with Homepods and ATV4's dropping connections, so it is also a workaround.
 #define PLAYER_SPEAKER_RESURRECT_TIME 5
+// If the reconnection fails we try again, each time waiting twice as long until
+// we reach the max below. A speaker that has lost its network connection or is
+// restarting may need a while to come back, so with these values we keep trying
+// for about 5 minutes before giving up on it.
+#define PLAYER_SPEAKER_RESURRECT_TIME_MAX 60
+#define PLAYER_SPEAKER_RESURRECT_ATTEMPTS 8
 
 // Shorthand condition for outputs_start and outputs_device_start, both need to
 // know if they should only probe the device, or fully start it.
@@ -313,6 +319,9 @@ static int clear_queue_on_stop_disabled;
 
 // Player status
 static enum play_status player_state;
+// True if we are PLAY_PAUSED because the last speaker failed, which means it is
+// okay to start playback again if we succeed in reconnecting to the speaker
+static bool player_suspended_by_failure;
 static enum repeat_mode repeat;
 static char shuffle;
 static char consume;
@@ -400,6 +409,8 @@ status_update_impl(enum play_status status, short listener_events, const char *c
   DPRINTF(E_DBG, L_PLAYER, "Status update - status: %d, events: %d, caller: %s\n", status, listener_events, caller);
 
   player_state = status;
+  if (status != PLAY_PAUSED)
+    player_suspended_by_failure = false;
 
   listener_notify(listener_events);
 }
@@ -1453,7 +1464,9 @@ device_remove_family(void *arg, int *retval)
       // backend gives us a callback with a failure. Then outputs.c will remove
       // the device. If the output backend never gives a callback (can that
       // happen?) then the device will never be removed.
-      if (!device->session)
+      // We also keep the device if we are waiting to reconnect to it, since it
+      // may just be restarting. Then speaker_resurrect_end() will remove it.
+      if (!device->session && !device->resurrect_attempts)
 	outputs_device_remove(device);
     }
 
@@ -1494,6 +1507,38 @@ device_auth_kickoff(void *arg, int *retval)
 
 /* -------- Output device callbacks executed in the player thread ----------- */
 
+// Schedules an attempt at reconnecting to a speaker that failed during
+// playback. Returns -1 if we are out of attempts.
+static int
+speaker_resurrect_schedule(struct output_device *device)
+{
+  int delay;
+
+  if (device->resurrect_attempts >= PLAYER_SPEAKER_RESURRECT_ATTEMPTS)
+    {
+      device->resurrect_attempts = 0;
+      return -1;
+    }
+
+  delay = PLAYER_SPEAKER_RESURRECT_TIME << device->resurrect_attempts;
+  if (delay > PLAYER_SPEAKER_RESURRECT_TIME_MAX)
+    delay = PLAYER_SPEAKER_RESURRECT_TIME_MAX;
+
+  device->resurrect_attempts++;
+
+  DPRINTF(E_LOG, L_PLAYER, "Attempting reconnection in %d sec to the %s device '%s' (attempt %d of %d)\n",
+    delay, device->type_name, device->name, device->resurrect_attempts, PLAYER_SPEAKER_RESURRECT_ATTEMPTS);
+
+  // TODO do this internally instead of through the worker
+  if (worker_execute(player_speaker_resurrect, &(device->id), sizeof(device->id), delay) < 0)
+    {
+      device->resurrect_attempts = 0;
+      return -1;
+    }
+
+  return 0;
+}
+
 static void
 device_streaming_cb(struct output_device *device, enum output_device_state status)
 {
@@ -1511,15 +1556,17 @@ device_streaming_cb(struct output_device *device, enum output_device_state statu
 	goto out;
 
       if (outputs_sessions_count() == 0)
-	pb_suspend();
+	{
+	  // Set before suspending, so it is cleared again if that fails/aborts
+	  player_suspended_by_failure = true;
+	  pb_suspend();
+	}
 
       if (!device->resurrect)
 	goto out;
 
-      DPRINTF(E_LOG, L_PLAYER, "Attempting reconnection in %d sec to the %s device '%s'\n", PLAYER_SPEAKER_RESURRECT_TIME, device->type_name, device->name);
-
-      // TODO do this internally instead of through the worker
-      worker_execute(player_speaker_resurrect, &(device->id), sizeof(device->id), PLAYER_SPEAKER_RESURRECT_TIME);
+      device->resurrect_attempts = 0;
+      speaker_resurrect_schedule(device);
     }
   else if (status == OUTPUT_STATE_STOPPED)
     {
@@ -1647,7 +1694,12 @@ device_activate_cb(struct output_device *device, enum output_device_state status
     {
       DPRINTF(E_LOG, L_PLAYER, "The %s device '%s' failed to activate\n", device->type_name, device->name);
 
-      outputs_device_deselect(device);
+      // If we are waiting to reconnect to the device (see device_streaming_cb)
+      // then this was an extra attempt, made because playback was (re)started
+      // in the meantime, e.g. by the user or by the reset after an output
+      // delay. The scheduled attempt is still coming, so keep it selected.
+      if (!device->resurrect_attempts)
+	outputs_device_deselect(device);
 
       if (retval != -2)
 	retval = -1;
@@ -1660,6 +1712,24 @@ device_activate_cb(struct output_device *device, enum output_device_state status
 
  out:
   commands_exec_end(cmdbase, retval);
+}
+
+// Used instead of device_activate_cb() when we are reconnecting to a speaker
+// that failed during playback. If the speaker fails again we don't deselect it
+// right away, we keep it selected and try again until we are out of attempts.
+static void
+device_resurrect_cb(struct output_device *device, enum output_device_state status)
+{
+  if (device && status == OUTPUT_STATE_FAILED && speaker_resurrect_schedule(device) == 0)
+    {
+      commands_exec_end(cmdbase, -1);
+      return;
+    }
+
+  if (device)
+    device->resurrect_attempts = 0;
+
+  device_activate_cb(device, status);
 }
 
 const char *
@@ -2478,6 +2548,10 @@ playback_pause(void *arg, int *retval)
 
   if (player_state == PLAY_PAUSED)
     {
+      // If we were going to resume after reconnecting to a failed speaker then
+      // an explicit pause means we shouldn't
+      player_suspended_by_failure = false;
+
       *retval = 0;
       return COMMAND_END;
     }
@@ -2974,6 +3048,20 @@ speaker_offset_ms_set(void *arg, int *retval)
   return COMMAND_END;
 }
 
+// Called when we stop trying to reconnect to a speaker. If the speaker stopped
+// advertising while we were waiting then device_remove_family() kept it in the
+// list for our sake, so now it must be removed.
+static void
+speaker_resurrect_end(struct output_device *device)
+{
+  device->resurrect_attempts = 0;
+
+  if (!device->advertised && !device->session)
+    outputs_device_remove(device);
+
+  status_update(player_state, LISTENER_SPEAKER | LISTENER_VOLUME);
+}
+
 // Attempts to reactivate a speaker that has failed. That includes restarting
 // playback if it was stopped.
 static enum command_state
@@ -2986,41 +3074,82 @@ speaker_resurrect(void *arg, int *retval)
 
   device = outputs_device_get(*param->device_ids);
   if (!device)
-    goto out;
+    return COMMAND_END;
 
   DPRINTF(E_DBG, L_PLAYER, "Speaker resurrect: '%s' (id=%" PRIu64 ")\n", device->name, device->id);
 
-  if (device->busy || device->prevent_playback)
-    goto out;
+  // The speaker may have been deselected while we were waiting to reconnect
+  if (!device->selected || device->busy || device->prevent_playback)
+    goto end;
 
   if (player_state == PLAY_PAUSED)
     {
+      // If playback was paused by something else than the speaker failing,
+      // e.g. by the user or by pb_suspend() after an input underrun, then we
+      // shouldn't start it. The speaker is still selected, so it will be
+      // started when playback is. If it doesn't respond at that time then
+      // device_activate_cb() leaves it to us, so we need to keep going.
+      if (!player_suspended_by_failure)
+	{
+	  if (speaker_resurrect_schedule(device) < 0)
+	    goto end;
+
+	  return COMMAND_END;
+	}
+
       // Playback was suspended by device_streaming_cb() because the speaker was
       // the only one playing. In that case we need to first resume the source,
       // then wait for the speaker to reactivate, and then run bottom half.
       *retval = pb_resume();
       if (*retval < 0)
-	goto out;
+	goto end;
     }
   else if (player_state == PLAY_STOPPED)
     {
       // If PLAY_STOPPED there is nothing to do, we can't resurrect since the
       // source is gone
-      goto out;
+      goto end;
     }
 
-  *retval = outputs_device_start(device, device_activate_cb, false);
+  *retval = outputs_device_start(device, device_resurrect_cb, false);
 
   if (*retval > 0)
     return COMMAND_PENDING; // Wait for speaker
 
- out:
+  if (*retval == 0)
+    {
+      device->resurrect_attempts = 0;
+      return COMMAND_END;
+    }
+
+  // The attempt failed before it could begin, e.g. because the speaker stopped
+  // advertising so we have no address for it
+  if (speaker_resurrect_schedule(device) < 0)
+    {
+      DPRINTF(E_LOG, L_PLAYER, "The %s device '%s' failed to activate\n", device->type_name, device->name);
+
+      outputs_device_deselect(device);
+      goto end;
+    }
+
+  return COMMAND_END;
+
+ end:
+  speaker_resurrect_end(device);
   return COMMAND_END;
 }
 
 static enum command_state
 speaker_resurrect_bh(void *arg, int *retval)
 {
+  // The speaker did not come back. If playback was suspended it must remain so,
+  // starting the playback timer would mean playing to no speakers.
+  if (*retval < 0)
+    {
+      status_update(player_state, LISTENER_SPEAKER | LISTENER_VOLUME);
+      return COMMAND_END;
+    }
+
   // Playback was suspended by device_streaming_cb. We resumed the input in the
   // top half, now we have to start the playback timer and update status
   if (player_state == PLAY_PAUSED)
