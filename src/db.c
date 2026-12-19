@@ -4796,7 +4796,7 @@ db_speaker_save(struct output_device *device)
 #define Q_TMPL "INSERT OR REPLACE INTO speakers (id, selected, volume, name, auth_key, format, offset_ms) VALUES (%" PRIi64 ", %d, %d, %Q, %Q, %d, %d);"
   char *query;
 
-  query = sqlite3_mprintf(Q_TMPL, device->id, device->selected, device->volume, device->name, device->auth_key, device->selected_format, device->offset_ms);
+  query = sqlite3_mprintf(Q_TMPL, device->id, device->selected, FLOAT_TO_INT(device->volume), device->name, device->auth_key, device->selected_format, device->offset_ms);
 
   return db_query_run(query, 1, 0);
 #undef Q_TMPL
