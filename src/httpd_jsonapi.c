@@ -1980,6 +1980,17 @@ play_item_at_position(const char *param)
 }
 
 static int
+player_queue_is_empty(void)
+{
+  uint32_t nitems;
+
+  if (db_queue_get_count(&nitems) < 0)
+    return 0;
+
+  return nitems == 0;
+}
+
+static int
 jsonapi_reply_player_play(struct httpd_request *hreq)
 {
   const char *param;
@@ -1995,7 +2006,7 @@ jsonapi_reply_player_play(struct httpd_request *hreq)
     }
 
   ret = player_playback_start();
-  if (ret < 0)
+  if (ret < 0 && !player_queue_is_empty())
     {
       DPRINTF(E_LOG, L_WEB, "Error starting playback.\n");
       return HTTP_INTERNAL;
@@ -2010,7 +2021,7 @@ jsonapi_reply_player_pause(struct httpd_request *hreq)
   int ret;
 
   ret = player_playback_pause();
-  if (ret < 0)
+  if (ret < 0 && !player_queue_is_empty())
     {
       DPRINTF(E_LOG, L_WEB, "Error pausing playback.\n");
       return HTTP_INTERNAL;
@@ -2091,14 +2102,14 @@ jsonapi_reply_player_previous(struct httpd_request *hreq)
   int ret;
 
   ret = player_playback_prev();
-  if (ret < 0)
+  if (ret < 0 && !player_queue_is_empty())
     {
       DPRINTF(E_LOG, L_WEB, "Error switching to previous item.\n");
       return HTTP_INTERNAL;
     }
 
   ret = player_playback_start();
-  if (ret < 0)
+  if (ret < 0 && !player_queue_is_empty())
     {
       DPRINTF(E_LOG, L_WEB, "Error starting playback after switching to previous item.\n");
       return HTTP_INTERNAL;
@@ -2138,7 +2149,7 @@ jsonapi_reply_player_seek(struct httpd_request *hreq)
       ret = player_playback_seek(seek_ms, PLAYER_SEEK_RELATIVE);
     }
 
-  if (ret < 0)
+  if (ret < 0 && !player_queue_is_empty())
     {
       DPRINTF(E_LOG, L_WEB, "Error seeking (position_ms=%s, seek_ms=%s).\n",
 	      (param_pos ? param_pos : ""), (param_seek ? param_seek : ""));
@@ -2146,7 +2157,7 @@ jsonapi_reply_player_seek(struct httpd_request *hreq)
     }
 
   ret = player_playback_start();
-  if (ret < 0)
+  if (ret < 0 && !player_queue_is_empty())
     {
       DPRINTF(E_LOG, L_WEB, "Error starting playback after seeking (position_ms=%s, seek_ms=%s).\n",
 	      (param_pos ? param_pos : ""), (param_seek ? param_seek : ""));
