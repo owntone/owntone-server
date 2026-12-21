@@ -125,6 +125,7 @@ owntone_SOURCES = main.c \
 	outputs/rtp_common.h outputs/rtp_common.c \
 	outputs/raop.c outputs/airplay.c $(PAIR_AP_SRC) \
 	outputs/airplay_events.c outputs/airplay_events.h \
+	outputs/airplay_timingpeer.c outputs/airplay_timingpeer.h \
 	outputs/streaming.c \
 	outputs/dummy.c outputs/fifo.c outputs/rcp.c \
 	$(ALSA_SRC) $(PULSEAUDIO_SRC) $(PIPEWIRE_SRC) $(CHROMECAST_SRC) \
@@ -156,6 +157,15 @@ EXTRA_DIST = \
 	$(LEXER_SRC:.l=.h)
 
 SUBDIRS = $(LIBRESPOTC_SUBDIR) libairptp
+
+# Unit tests, run by "make check"
+check_PROGRAMS = tests/test_airplay_timingpeer
+TESTS = $(check_PROGRAMS)
+
+tests_test_airplay_timingpeer_SOURCES = \
+	tests/test_airplay_timingpeer.c \
+	outputs/airplay_timingpeer.c outputs/airplay_timingpeer.h
+tests_test_airplay_timingpeer_LDADD = libairptp/src/libairptp.a
 
 # gperf construction rules
 %_hash.h: %.gperf
