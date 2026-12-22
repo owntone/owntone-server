@@ -790,11 +790,23 @@ pulse_device_flush(struct output_device *device, int callback_id)
   pa_threaded_mainloop_lock(pulse.mainloop);
 
   ps->callback_id = callback_id;
+  // The stream is only opened on the first write, and set back to NULL by
+  // stream_close(), so a session can exist without a stream. pa_stream_cork()
+  // aborts if the stream is NULL, and cork/flush are only valid on a READY
+  // stream. Nothing to flush in those cases, but still report completion.
+  if (!ps->stream || pa_stream_get_state(ps->stream) != PA_STREAM_READY)
+    {
+      pa_threaded_mainloop_unlock(pulse.mainloop);
+      outputs_cb(ps->callback_id, ps->device_id, OUTPUT_STATE_CONNECTED);
+      ps->callback_id = -1;
+      return 1;
+    }
 
   o = pa_stream_cork(ps->stream, 1, NULL, NULL);
   if (!o)
     {
       DPRINTF(E_LOG, L_LAUDIO, "Pulseaudio could not pause '%s': %s\n", ps->devname, pa_strerror(pa_context_errno(pulse.context)));
+      pa_threaded_mainloop_unlock(pulse.mainloop);
       return -1;
     }
   pa_operation_unref(o);
@@ -803,6 +815,7 @@ pulse_device_flush(struct output_device *device, int callback_id)
   if (!o)
     {
       DPRINTF(E_LOG, L_LAUDIO, "Pulseaudio could not flush '%s': %s\n", ps->devname, pa_strerror(pa_context_errno(pulse.context)));
+      pa_threaded_mainloop_unlock(pulse.mainloop);
       return -1;
     }
   pa_operation_unref(o);
