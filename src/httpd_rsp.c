@@ -301,7 +301,8 @@ rsp_request_authorize(struct httpd_request *hreq)
   ret = httpd_basic_auth(hreq, NULL, passwd, cfg_getstr(cfg_getsec(cfg, "library"), "name"));
   if (ret != 0)
     {
-      DPRINTF(E_LOG, L_RSP, "Unsuccessful library authorization attempt from '%s'\n", hreq->peer_address);
+      // httpd_basic_auth has sent a reply (and logged an error, if relevant), so
+      // hreq may already be freed
       return -1;
     }
 
@@ -781,11 +782,7 @@ rsp_request(struct httpd_request *hreq)
 
   ret = rsp_request_authorize(hreq);
   if (ret < 0)
-    {
-      rsp_send_error(hreq, "Access denied");
-      free(hreq);
-      return;
-    }
+    return; // rsp_request_authorize will have sent a response
 
   hreq->handler(hreq);
 }
