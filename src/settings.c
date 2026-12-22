@@ -95,6 +95,9 @@ settings_category_get(const char *name)
 {
   int i;
 
+  if (!name)
+    return NULL;
+
   for (i = 0; i < settings_categories_count(); i++)
     {
       if (strcasecmp(name, categories[i].name) == 0)
