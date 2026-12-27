@@ -29,9 +29,10 @@
 #include "dmap_common.h"
 #include "parsers/daap_parser.h"
 
-/* gperf static hash, dmap_fields.gperf */
+// gperf static hash, dmap_fields.gperf
 #include "dmap_fields_hash.h"
 
+#define DMAP_QUERY_LEN_MAX 8192
 
 const struct dmap_field *
 dmap_get_fields_table(int *nfields)
@@ -585,7 +586,7 @@ dmap_query_parse_sql(const char *dmap_query)
 {
   struct daap_result result;
 
-  if (!dmap_query)
+  if (!dmap_query || strlen(dmap_query) > DMAP_QUERY_LEN_MAX)
     return NULL;
 
   DPRINTF(E_SPAM, L_DAAP, "Parse DMAP query input '%s'\n", dmap_query);
