@@ -27,6 +27,7 @@
       <pane-title :content="heading" />
     </template>
     <template #actions>
+      <control-bulk-actions v-if="albums.count" :items="albums" />
       <control-button
         :button="{ handler: openDetails, icon: 'dots-horizontal' }"
       />
@@ -49,6 +50,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ContentWithHeading from '@/templates/ContentWithHeading.vue'
+import ControlBulkActions from '@/components/ControlBulkActions.vue'
 import ControlButton from '@/components/ControlButton.vue'
 import ControlDropdown from '@/components/ControlDropdown.vue'
 import ControlSwitch from '@/components/ControlSwitch.vue'
@@ -58,6 +60,7 @@ import ListOptions from '@/components/ListOptions.vue'
 import ModalDialogArtist from '@/components/ModalDialogArtist.vue'
 import PaneTitle from '@/components/PaneTitle.vue'
 import library from '@/api/library'
+import { provideSelection } from '@/lib/Selection'
 import queue from '@/api/queue'
 import { useI18n } from 'vue-i18n'
 import { useServicesStore } from '@/stores/services'
@@ -73,6 +76,8 @@ const uiStore = useUIStore()
 const albumList = ref(new GroupedList())
 const artist = ref({})
 const showDetailsModal = ref(false)
+
+provideSelection()
 
 const groupings = computed(() => [
   {

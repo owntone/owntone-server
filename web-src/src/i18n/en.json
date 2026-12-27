@@ -18,6 +18,7 @@
     "remove": "Remove",
     "rescan": "Rescan",
     "save": "Save",
+    "select": "Select",
     "show-more": "Show more",
     "shuffle": "Shuffle",
     "update": "Update",
@@ -334,6 +335,11 @@
     "updated": "Updated",
     "uptime": "Uptime",
     "year": "Year"
+  },
+  "selection": {
+    "add-all": "Add all {count}",
+    "all": "Select all",
+    "selected": "{count} selected"
   },
   "server": {
     "appended-tracks": "{count} track appended to the queue|{count} tracks appended to the queue",

@@ -5,6 +5,37 @@ import { useQueueStore } from '@/stores/queue'
 
 const { t } = i18n.global
 const BASE_URL = './api/queue'
+// URIs are sent in the query string, whose length may be limited by proxies
+const URIS_PER_REQUEST = 100
+
+const notifyAdded = (count) => {
+  useNotificationsStore().add({
+    text: t('server.appended-tracks', { count }),
+    timeout: 2000,
+    type: 'info'
+  })
+}
+
+/*
+ * Adds the URIs at the given position, or at the end of the queue if there is
+ * none. Returns the number of tracks added. If a batch fails, the tracks of the
+ * previous ones remain in the queue.
+ */
+const addInBatches = async (uris, position = null) => {
+  let count = 0
+  for (let index = 0; index < uris.length; index += URIS_PER_REQUEST) {
+    const params = { uris: uris.slice(index, index + URIS_PER_REQUEST).join() }
+    if (position !== null) {
+      // Insert after the tracks of the previous batches
+      params.position = position + count
+    }
+    // Batches must be added one after the other to preserve the order
+    // eslint-disable-next-line no-await-in-loop
+    const data = await api.post(`${BASE_URL}/items/add`, null, { params })
+    count += data.count
+  }
+  return count
+}
 
 export default {
   async add(params, next = false) {
@@ -15,11 +46,7 @@ export default {
       }
     }
     const data = await api.post(`${BASE_URL}/items/add`, null, { params })
-    useNotificationsStore().add({
-      text: t('server.appended-tracks', { count: data.count }),
-      timeout: 2000,
-      type: 'info'
-    })
+    notifyAdded(data.count)
     return data
   },
   addExpression(expression, next = false) {
@@ -27,6 +54,12 @@ export default {
   },
   addUri(uris, next = false) {
     return this.add({ uris }, next)
+  },
+  // Same as addUri(), for a list of any length
+  async addUris(uris, next = false) {
+    const { current } = useQueueStore()
+    const position = (next && current?.id && current.position + 1) || null
+    notifyAdded(await addInBatches(uris, position))
   },
   clear() {
     return api.put(`${BASE_URL}/clear`)
@@ -55,6 +88,11 @@ export default {
       uris
     }
     return api.post(`${BASE_URL}/items/add`, null, { params })
+  },
+  // Playback starts with the first batch, without waiting for the others
+  async playUris(uris) {
+    await this.playUri(uris.slice(0, URIS_PER_REQUEST).join(), false)
+    await addInBatches(uris.slice(URIS_PER_REQUEST))
   },
   remove(id) {
     return api.delete(`${BASE_URL}/items/${id}`)

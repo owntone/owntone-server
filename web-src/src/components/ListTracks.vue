@@ -8,6 +8,7 @@
     :index="item.index"
     :lines="[item.item.title, item.item.artist, item.item.album]"
     :progress="progress(item.item)"
+    :uri="item.item.uri"
     @open="open(item.item)"
     @open-details="openDetails(item.item)"
   />

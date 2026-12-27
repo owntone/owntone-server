@@ -18,6 +18,7 @@
     "remove": "Supprimer",
     "rescan": "Analyser",
     "save": "Enregistrer",
+    "select": "Sélectionner",
     "show-more": "Afficher plus",
     "shuffle": "Lecture aléatoire",
     "update": "Actualiser",
@@ -334,6 +335,11 @@
     "updated": "Mise à jour",
     "uptime": "Temps de fonctionnement",
     "year": "Année"
+  },
+  "selection": {
+    "add-all": "Ajouter tout ({count})",
+    "all": "Tout sélectionner",
+    "selected": "{count} sélectionné(s)"
   },
   "server": {
     "appended-tracks": "{count} piste ajoutée à la file d’attente|{count} pistes ajoutées à la file d’attente",

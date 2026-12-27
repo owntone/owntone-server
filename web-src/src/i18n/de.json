@@ -18,6 +18,7 @@
     "remove": "Entfernen",
     "rescan": "Neu einlesen",
     "save": "Speichern",
+    "select": "Auswählen",
     "show-more": "Zeige mehr",
     "shuffle": "Zufallswiedergabe",
     "update": "Neu einlesen",
@@ -334,6 +335,11 @@
     "updated": "Neu eingelesen",
     "uptime": "Laufzeit",
     "year": "Jahr"
+  },
+  "selection": {
+    "add-all": "Alle {count} hinzufügen",
+    "all": "Alle auswählen",
+    "selected": "{count} ausgewählt"
   },
   "server": {
     "appended-tracks": "{count} Track an die Abspielliste angehängt|{count} Tracks an die Abspielliste angehängt",

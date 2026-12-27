@@ -75,3 +75,23 @@ button.navbar-item:hover {
     overflow: auto;
   }
 }
+
+// Keep the title and the bulk actions visible while scrolling
+.level:has(.is-bulk-actions) {
+  position: sticky;
+  top: var(--bulma-navbar-height);
+  // Below the tabs, which are also sticky
+  z-index: 0;
+  padding-block: 0.5rem;
+  background-color: var(--bulma-body-background-color);
+}
+
+// 1.9rem is the height of the tabs, see ControlTabList
+.tabs-section ~ .section .level:has(.is-bulk-actions) {
+  top: calc(var(--bulma-navbar-height) + 1.9rem);
+}
+
+// Lay out the bulk actions along with the other buttons of the page
+.buttons > .is-bulk-actions {
+  display: contents;
+}

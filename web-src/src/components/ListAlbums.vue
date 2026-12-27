@@ -10,6 +10,7 @@
       item.item.artist,
       formatters.toDate(item.item.date_released)
     ]"
+    :uri="item.item.uri"
     @open="open(item.item)"
     @open-details="openDetails(item.item)"
   />

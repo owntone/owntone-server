@@ -44,6 +44,7 @@ import PageSettingsArtwork from '@/pages/PageSettingsArtwork.vue'
 import PageSettingsDevices from '@/pages/PageSettingsDevices.vue'
 import PageSettingsOnlineServices from '@/pages/PageSettingsOnlineServices.vue'
 import PageSettingsWebinterface from '@/pages/PageSettingsWebinterface.vue'
+import { waitForContent } from '@/lib/Scroll'
 
 const TOP_WITH_TABS = 100
 
@@ -272,11 +273,7 @@ export const router = createRouter({
     const delay = 0
     if (savedPosition) {
       // Use the saved scroll position (browser back/forward navigation)
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          resolve(savedPosition)
-        }, delay)
-      })
+      return waitForContent(savedPosition)
     }
     if (to.path === from.path && to.hash) {
       /*
