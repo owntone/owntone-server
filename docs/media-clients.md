@@ -18,11 +18,11 @@ obsolete when you read it :-)
 | Apple Music              | Apple       | DAAP   | macOS           | Yes              |
 | Rhythmbox                | Gnome       | DAAP   | Linux           | Yes             |
 | Diapente                 | diapente    | DAAP   | Android         | Yes             |
-| WinAmp DAAPClient        | WardFamily  | DAAP   | WinAmp          | Yes             |
 | Amarok w/DAAP plugin     | KDE         | DAAP   | Linux/Win       | Yes (2.8.0)     |
 | Banshee                  |             | DAAP   | Linux/Win/macOS | No (2.6.2)      |
 | jtunes4                  |             | DAAP   | Java            | No              |
 | Firefly Client           |             | (DAAP) | Java            | No              |
+| DaapSimple               | Nimal Kumar | DAAP   | macOS           | Yes (1.0)       |
 
 Technically, devices like the Roku Soundbridge are both media clients and
 audio outputs. You can find information about them [here](audio-outputs/roku.md).
