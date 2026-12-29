@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <time.h>
 #include <event2/event.h>
+#include <netinet/in.h>
 
 #ifdef HAVE_CONFIG_H
 # include <config.h>
@@ -160,7 +161,7 @@ struct httpd_request {
   // User-agent (if available)
   const char *user_agent;
   // Source IP address (ipv4 or ipv6) and port of the request (if available)
-  const char *peer_address;
+  char peer_address[INET6_ADDRSTRLEN];
   unsigned short peer_port;
 
   // The original, request URI. The URI may have been complete:
@@ -353,7 +354,7 @@ struct evbuffer *
 httpd_backend_input_buffer_get(httpd_backend *backend);
 
 int
-httpd_backend_peer_get(const char **addr, uint16_t *port, httpd_backend *backend, httpd_backend_data *backend_data);
+httpd_backend_peer_get(char *addr, size_t addr_len, uint16_t *port, httpd_backend *backend, httpd_backend_data *backend_data);
 
 int
 httpd_backend_method_get(enum httpd_methods *method, httpd_backend *backend);

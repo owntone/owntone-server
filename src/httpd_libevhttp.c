@@ -510,7 +510,7 @@ httpd_request_new(httpd_backend *backend, httpd_server *server, const char *uri,
       hreq->out_headers = httpd_backend_output_headers_get(backend);
       hreq->in_body = httpd_backend_input_buffer_get(backend);
       httpd_backend_method_get(&hreq->method, backend);
-      httpd_backend_peer_get(&hreq->peer_address, &hreq->peer_port, backend, backend_data);
+      httpd_backend_peer_get(hreq->peer_address, sizeof(hreq->peer_address), &hreq->peer_port, backend, backend_data);
 
       hreq->user_agent = httpd_header_find(hreq->in_headers, "User-Agent");
     }
@@ -843,22 +843,32 @@ httpd_backend_output_buffer_get(httpd_backend *backend)
 }
 
 int
-httpd_backend_peer_get(const char **addr, uint16_t *port, httpd_backend *backend, httpd_backend_data *backend_data)
+httpd_backend_peer_get(char *addr, size_t addr_len, uint16_t *port, httpd_backend *backend, httpd_backend_data *backend_data)
 {
+  const char *evaddr = NULL;
+  int ret;
+
 #define IPV4_MAPPED_IPV6_PREFIX "::ffff:"
   httpd_connection *conn = evhttp_request_get_connection(backend);
   if (!conn)
     return -1;
 
 #ifdef HAVE_EVHTTP_CONNECTION_GET_PEER_CONST_CHAR
-  evhttp_connection_get_peer(conn, addr, port);
+  evhttp_connection_get_peer(conn, &evaddr, port);
 #else
-  evhttp_connection_get_peer(conn, (char **)addr, port);
+  evhttp_connection_get_peer(conn, (char **)&evaddr, port);
 #endif
 
+  if (!evaddr)
+    return -1;
+
   // Just use the pure ipv4 address if it's mapped
-  if (strncmp(*addr, IPV4_MAPPED_IPV6_PREFIX, strlen(IPV4_MAPPED_IPV6_PREFIX)) == 0)
-    *addr += strlen(IPV4_MAPPED_IPV6_PREFIX);
+  if (strncmp(evaddr, IPV4_MAPPED_IPV6_PREFIX, strlen(IPV4_MAPPED_IPV6_PREFIX)) == 0)
+    evaddr += strlen(IPV4_MAPPED_IPV6_PREFIX);
+
+  ret = snprintf(addr, addr_len, "%s", evaddr);
+  if ((ret < 0) || (ret >= addr_len))
+    return -1; // Should never happen
 
   return 0;
 }
