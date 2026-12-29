@@ -122,6 +122,12 @@ streamurl_json_parse(struct input_metadata *metadata, const char *body)
   if (!jresponse)
     return -1;
 
+  if (!json_object_is_type(jresponse, json_type_object))
+    {
+      jparse_free(jresponse);
+      return -1;
+    }
+
   json_object_object_foreach(jresponse, jkey, jval)
     {
       for (i = 0; i < ARRAY_SIZE(streamurl_map); i++)
