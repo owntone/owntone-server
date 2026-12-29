@@ -1166,7 +1166,7 @@ httpd_stream_file(struct httpd_request *hreq, int id)
       DPRINTF(E_DBG, L_HTTPD, "Stream request with range %" PRIi64 "-%" PRIi64 "\n", start_offset, end_offset);
 
       ret = snprintf(buf, sizeof(buf), "bytes %" PRIi64 "-%" PRIi64 "/%" PRIi64,
-		     start_offset, (end_offset) ? end_offset : (int64_t)st->size, (int64_t)st->size);
+		     start_offset, (end_offset) ? end_offset : (int64_t)st->size - 1, (int64_t)st->size);
       if ((ret < 0) || (ret >= sizeof(buf)))
 	DPRINTF(E_LOG, L_HTTPD, "Content-Range too large for buffer, dropping\n");
       else
