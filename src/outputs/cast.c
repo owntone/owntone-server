@@ -34,6 +34,7 @@
 #include <fcntl.h>
 
 #include <gnutls/gnutls.h>
+#include <sodium.h>
 #include <event2/event.h>
 #include <json.h>
 
@@ -44,6 +45,7 @@
 #include "logger.h"
 #include "player.h"
 #include "rtp_common.h"
+#include "cast_frame.h"
 #include "outputs.h"
 #include "db.h"
 #include "artwork.h"
@@ -225,6 +227,15 @@ struct cast_session
   struct timespec start_pts;
   struct timespec delay_ts;
   uint16_t seqnum_next;
+  // Cast frame numbers are per receiver, unlike the shared RTP sequence.
+  bool encrypted_audio;
+  uint32_t frame_next;
+  uint32_t frame_start;
+  uint32_t sent_packets;
+  uint32_t sent_octets;
+  uint8_t frame_offset;
+  gcry_cipher_hd_t cipher;
+  uint8_t iv_mask[16];
 
   uint16_t ack_last;
 
@@ -401,7 +412,7 @@ struct cast_msg_basic cast_msg[] =
     .type = OFFER,
     .namespace = NS_WEBRTC,
     // codecName can be aac or opus, ssrc should be random
-    // We don't set 'aesKey' and 'aesIvMask'
+    // Legacy video offer for receivers that require it (issue #1092)
     // sampleRate seems to be ignored
     // TODO calculate bitrate, result should be 102000, ref. Chromium
     // storeTime unknown meaning - perhaps size of buffer?
@@ -559,6 +570,9 @@ cast_session_free(struct cast_session *cs)
   free(cs->session_id);
   free(cs->transport_id);
 
+  if (cs->cipher)
+    gcry_cipher_close(cs->cipher);
+  sodium_memzero(cs->iv_mask, sizeof(cs->iv_mask));
   free(cs);
 }
 
@@ -635,8 +649,41 @@ cast_msg_send(struct cast_session *cs, enum cast_msg_types type, cast_reply_cb r
     snprintf(msg_buf, sizeof(msg_buf), cast_msg[type].payload, cs->request_id);
   else if (type == STOP)
     snprintf(msg_buf, sizeof(msg_buf), cast_msg[type].payload, cs->session_id, cs->request_id);
-  else if (type == OFFER)
+  else if (type == OFFER && !cs->encrypted_audio)
     snprintf(msg_buf, sizeof(msg_buf), cast_msg[type].payload, cs->request_id, cs->ssrc_id);
+  else if (type == OFFER)
+    {
+      // Advertise only Opus. A negotiated but absent VP8 stream stalls the receiver.
+      static const char format[] =
+        "{'type':'OFFER','seqNum':%u,"
+        "'offer':{'castMode':'mirroring','supportedStreams':[{'index':0,'type':'audio_source','codecName':'opus',"
+        "'rtpProfile':'cast','rtpPayloadType':" NTOSTR(CAST_RTP_PAYLOADTYPE_AUDIO) ",'ssrc':%" PRIu32 ","
+        "'aesKey':'%s','aesIvMask':'%s','storeTime':400,'targetDelay':400,'bitRate':128000,"
+        "'sampleRate':" NTOSTR(CAST_QUALITY_SAMPLE_RATE_DEFAULT) ",'timeBase':'1/" NTOSTR(CAST_QUALITY_SAMPLE_RATE_DEFAULT) "',"
+        "'channels':" NTOSTR(CAST_QUALITY_CHANNELS_DEFAULT) ",'receiverRtcpEventLog':false}]}}";
+      uint8_t material[2][16];
+      char hex[2][33];
+      int i;
+
+      if (cs->cipher)
+        return -1;
+      randombytes_buf(material, sizeof(material));
+      for (i = 0; i < 2; i++)
+        sodium_bin2hex(hex[i], sizeof(hex[i]), material[i], sizeof(material[i]));
+      memcpy(cs->iv_mask, material[1], sizeof(cs->iv_mask));
+      ret = gcry_cipher_open(&cs->cipher, GCRY_CIPHER_AES128, GCRY_CIPHER_MODE_CTR, 0);
+      if (!ret)
+        ret = gcry_cipher_setkey(cs->cipher, material[0], sizeof(material[0]));
+      sodium_memzero(material, sizeof(material));
+      if (!ret)
+        ret = snprintf(msg_buf, sizeof(msg_buf), format, cs->request_id,
+                       cs->ssrc_id, hex[0], hex[1]);
+      else
+        ret = -1;
+      sodium_memzero(hex, sizeof(hex));
+      if (ret < 0 || (size_t)ret >= sizeof(msg_buf))
+        return -1;
+    }
   else if (type == PRESENTATION)
     snprintf(msg_buf, sizeof(msg_buf), cast_msg[type].payload, cs->session_id, cs->request_id);
   else if (type == SET_VOLUME)
@@ -662,6 +709,11 @@ cast_msg_send(struct cast_session *cs, enum cast_msg_types type, cast_reply_cb r
   extensions__core_api__cast_channel__cast_message__pack(&msg, buf + 4);
 
   ret = gnutls_record_send(cs->tls_session, buf, len + 4);
+  if (type == OFFER && cs->encrypted_audio)
+    {
+      sodium_memzero(msg_buf, sizeof(msg_buf));
+      sodium_memzero(buf, sizeof(buf));
+    }
   if (ret < 0)
     {
       DPRINTF(E_LOG, L_CAST, "Could not send message, TLS error\n");
@@ -673,7 +725,7 @@ cast_msg_send(struct cast_session *cs, enum cast_msg_types type, cast_reply_cb r
       return -1;
     }
 
-  if (type != PONG)
+  if (type != PONG && !(type == OFFER && cs->encrypted_audio))
     DPRINTF(E_DBG, L_CAST, "TX %zu %s %s %s %s\n", len, msg.source_id, msg.destination_id, msg.namespace_, msg.payload_utf8);
 
   return 0;
@@ -1006,6 +1058,61 @@ packets_make(struct cast_master_session *cms, struct output_data *odata)
   return npkts;
 }
 
+// Cast receivers need an RTCP sender report to associate the RTP clock
+// with wall time. Report at stream start and every 20 audio frames.
+static int
+cast_sender_report(struct cast_session *cs, const struct rtp_packet *pkt)
+{
+  struct timespec now;
+  uint32_t report[7];
+
+  if (clock_gettime(CLOCK_REALTIME, &now) < 0)
+    return -1;
+  report[0] = htonl(0x80c80006); // V2, no report blocks, SR, six following words
+  report[1] = htonl(cs->ssrc_id);
+  report[2] = htonl((uint32_t)now.tv_sec + 2208988800U);
+  report[3] = htonl(((uint64_t)now.tv_nsec << 32) / 1000000000U);
+  memcpy(&report[4], pkt->header + 4, sizeof(report[4]));
+  report[5] = htonl(cs->sent_packets);
+  report[6] = htonl(cs->sent_octets);
+  return send(cs->udp_fd, report, sizeof(report), 0) == sizeof(report) ? 0 : -1;
+}
+
+static int
+encrypted_packet_send(struct cast_session *cs, const struct rtp_packet *pkt, uint16_t seqnum)
+{
+  // Never alter the shared retransmission buffer. A retry uses the same
+  // frame number and plaintext, including across a 16-bit sequence wrap.
+  uint8_t wire[MAX_BUF];
+  int ret;
+  uint16_t back = cs->seqnum_next - seqnum;
+  uint32_t frame = cs->frame_next - back;
+  size_t header = pkt->data_len - pkt->payload_len;
+  size_t prefix = header + CAST_HEADER_SIZE;
+
+  if (back > cs->frame_next - cs->frame_start)
+    return 0;
+  if (!cs->cipher || pkt->data_len > sizeof(wire)
+      || pkt->payload_len > pkt->data_len || pkt->payload_len <= CAST_HEADER_SIZE)
+    return -1;
+
+  memcpy(wire, pkt->data, prefix);
+  wire[header + 1] = wire[header + 6] = (uint8_t)frame;
+  if (cast_frame_encrypt(cs->cipher, cs->iv_mask, frame, wire + prefix,
+                         pkt->data + prefix, pkt->data_len - prefix) < 0)
+    return -1;
+
+  if (!back && (frame - cs->frame_start) % 20 == 0 && cast_sender_report(cs, pkt) < 0)
+    return -1;
+  ret = send(cs->udp_fd, wire, pkt->data_len, 0);
+  if (ret == pkt->data_len)
+    {
+      cs->sent_packets++;
+      cs->sent_octets += pkt->payload_len;
+    }
+  return ret;
+}
+
 static int
 packet_send(struct cast_session *cs, uint16_t seqnum)
 {
@@ -1020,7 +1127,10 @@ packet_send(struct cast_session *cs, uint16_t seqnum)
       return 0; // Don't fail session over a missing packet (or should we?)
     }
 
-  ret = send(cs->udp_fd, pkt->data, pkt->data_len, 0);
+  if (cs->encrypted_audio)
+    ret = encrypted_packet_send(cs, pkt, seqnum);
+  else
+    ret = send(cs->udp_fd, pkt->data, pkt->data_len, 0);
   if (ret < 0)
     {
       DPRINTF(E_LOG, L_CAST, "Send error for '%s': %s\n", cs->devname, strerror(errno));
@@ -1054,6 +1164,8 @@ packet_send_next(struct cast_session *cs)
     return ret;
 
   cs->seqnum_next++;
+  if (cs->encrypted_audio)
+    cs->frame_next++;
 
   return 0;
 }
@@ -1292,7 +1404,7 @@ xr_packet_process(struct cast_session *cs, uint8_t *data, size_t len)
       // Retransmission
       for (i = 0; i < feedback.num_lost_fields; i++)
         {
-	  seqnum = frame_id_expand(feedback.lost_fields[i].frame_id, cs->seqnum_next - 1);
+	  seqnum = frame_id_expand(feedback.lost_fields[i].frame_id + cs->frame_offset, cs->seqnum_next - 1);
 
 	  DPRINTF(E_DBG, L_CAST, "Retransmission to '%s' of lost RTCP frame_id %" PRIu16", packet_id %" PRIu16 ", bitmask %02x\n",
 	    cs->devname, seqnum, feedback.lost_fields[i].packet_id, feedback.lost_fields[i].bitmask);
@@ -1300,8 +1412,8 @@ xr_packet_process(struct cast_session *cs, uint8_t *data, size_t len)
 	}
 
       // Expand the 8 bit value into a seqnum by comparing with last sent seqnum
-      cs->ack_last = frame_id_expand(feedback.frame_id_last, cs->seqnum_next - 1);
-      if (cs->ack_last + 1 == cs->seqnum_next)
+      cs->ack_last = frame_id_expand(feedback.frame_id_last + cs->frame_offset, cs->seqnum_next - 1);
+      if ((uint16_t)(cs->ack_last + 1) == cs->seqnum_next)
 	{
 	  packet_send_next(cs); // Last packet was ack'ed, let's send a new packet
 	}
@@ -1783,6 +1895,7 @@ cast_device_cb(const char *name, const char *type, const char *domain, const cha
   device->id = id;
   device->name = strdup(name);
   device->type = OUTPUT_TYPE_CAST;
+  device->extra_device_info = devcfg;
   device->type_name = outputs_name(device->type);
   device->supported_formats = MEDIA_FORMAT_OPUS;
 
@@ -1922,6 +2035,7 @@ cast_session_make(struct output_device *device, int family, int callback_id)
 
   cs->state = CAST_STATE_DISCONNECTED;
   cs->device_id = device->id;
+  cs->encrypted_audio = device->extra_device_info && cfg_getbool(device->extra_device_info, "encrypted_audio");
   cs->callback_id = callback_id;
 
   cs->master_session = master_session_make(&cast_quality_default);
@@ -2256,6 +2370,12 @@ cast_write(struct output_buffer *obuf)
 	  // Sets that playback will start at time = start_pts with the packet that comes after seqnum_last
 	  cs->start_pts = timespec_add(obuf->pts, cs->delay_ts);
 	  cs->seqnum_next = cast_master_session->rtp_session->seqnum;
+	  if (cs->encrypted_audio)
+	    {
+	      cs->frame_start = cs->frame_next;
+	      cs->frame_offset = cs->seqnum_next - cs->frame_next;
+	      cs->ack_last = cs->seqnum_next - 2;
+	    }
 	  cs->state = CAST_STATE_BUFFERING;
 
 	  clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -2278,7 +2398,7 @@ cast_write(struct output_buffer *obuf)
       // such a state. The first part will be false if we didn't get an ACK,
       // or when sending first packet, and the second will be false if we were
       // out of packets.
-      if (cs->ack_last + 1 == cs->seqnum_next && cs->seqnum_next + 1 != cast_master_session->rtp_session->seqnum)
+      if ((uint16_t)(cs->ack_last + 1) == cs->seqnum_next && (uint16_t)(cs->seqnum_next + 1) != cast_master_session->rtp_session->seqnum)
         continue;
 
       ret = packet_send_next(cs);
