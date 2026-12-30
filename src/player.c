@@ -866,8 +866,11 @@ session_update_read(int nsamples)
 {
   uint32_t step_ms;
 
-  // Did we just complete our first read? Then set the start timestamp
-  if (pb_session.start_ts.tv_sec == 0)
+  // Set the start timestamp when the input starts providing data, which is when
+  // we get the quality. We can't do it before, because if the input is slow to
+  // open (e.g. Spotify after a long pause) then all the audio would get
+  // timestamps in the past, and the outputs would discard it.
+  if (pb_session.start_ts.tv_sec == 0 && pb_session.quality.sample_rate != 0)
     {
       // TODO raop/airplay ntp uses CLOCK_MONOTONIC, so this is just for testing PTP
       clock_gettime_with_res(CLOCK_MONOTONIC, &pb_session.start_ts, &player_timer_res);
@@ -1257,7 +1260,7 @@ source_read(int *nbytes, int *nsamples, uint8_t *buf, int len)
 
   if (*nbytes == 0 || pb_session.quality.channels == 0)
     {
-      event_read(0); // This will set start_ts even if source isn't open yet
+      event_read(0); // Sets start_ts if we just got the quality
       return 0;
     }
 
