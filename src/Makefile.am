@@ -18,6 +18,11 @@ CHROMECAST_SRC=outputs/cast.c outputs/cast_channel.v0.pb-c.h outputs/cast_channe
 else
 CHROMECAST_SRC=outputs/cast.c outputs/cast_channel.pb-c.h outputs/cast_channel.pb-c.c
 endif
+CHROMECAST_SRC += outputs/cast_frame.h
+check_PROGRAMS = cast_frame_test
+cast_frame_test_SOURCES = outputs/cast_frame_test.c
+cast_frame_test_LDADD = $(LIBGCRYPT_LIBS)
+TESTS = cast_frame_test
 endif
 
 if COND_MPD

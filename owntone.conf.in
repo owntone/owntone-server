@@ -382,6 +382,10 @@ audio {
 # Chromecast settings
 # (make sure you get the capitalization of the device name right)
 #chromecast "My Chromecast device" {
+	# Offer encrypted Opus without video and send RTCP timing reports.
+	# Try this if the receiver closes the session during negotiation.
+#	encrypted_audio = false
+
 	# OwnTone's volume goes to 11! If that's more than you can handle
 	# you can set a lower value here
 #	max_volume = 11
