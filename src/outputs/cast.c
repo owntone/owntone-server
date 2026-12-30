@@ -44,6 +44,7 @@
 #include "logger.h"
 #include "player.h"
 #include "rtp_common.h"
+#include "cast_rtcp.h"
 #include "outputs.h"
 #include "db.h"
 #include "artwork.h"
@@ -227,6 +228,7 @@ struct cast_session
   uint16_t seqnum_next;
 
   uint16_t ack_last;
+  bool feedback_seen;
 
   // Outgoing request which have the USE_REQUEST_ID flag get a new id, and a
   // callback is registered. The callback is called when an incoming message
@@ -1213,10 +1215,10 @@ feedback_packet_parse(struct cast_rtcp_packet_feedback *feedback, uint8_t *data,
 
   // Check len again, now we can calculate required size for next step
   require_len += 4 * feedback->num_lost_fields;
-  if (len < require_len)
+  if (len < require_len || feedback->num_lost_fields > ARRAY_SIZE(feedback->lost_fields))
     return -1;
 
-  for (i = 0; i < feedback->num_lost_fields && i < ARRAY_SIZE(feedback->lost_fields); i++)
+  for (i = 0; i < feedback->num_lost_fields; i++)
     {
       feedback->lost_fields[i].frame_id = data[8 + (4 * i)];
       memcpy(&feedback->lost_fields[i].packet_id, data + 9 + (4 * i), 2);
@@ -1268,26 +1270,33 @@ feedback_packet_parse(struct cast_rtcp_packet_feedback *feedback, uint8_t *data,
   return 0;
 }
 
-// Process an extended report RTCP packet type (PT=207)
 static void
-xr_packet_process(struct cast_session *cs, uint8_t *data, size_t len)
+cast_rtcp_cb(int fd, short what, void *arg)
 {
-  struct rtcp_packet xrpkt;
+  struct cast_session *cs = arg;
   struct cast_rtcp_packet_feedback feedback;
+  uint8_t buf[2048];
+  uint8_t *fci;
+  size_t offset = 0;
+  size_t fci_len;
   uint16_t seqnum;
-  int ret;
+  ssize_t got;
   int i;
 
-  // The CAST payload is an RTCP packet with packet type 206
-  ret = rtcp_packet_parse(&xrpkt, data, len);
-  if (ret < 0)
+  got = recv(fd, buf, sizeof(buf), 0);
+  if (got <= 0 || (size_t)got == sizeof(buf) || cs->state != CAST_STATE_STREAMING)
     return;
 
-  if (xrpkt.packet_type == RTCP_PACKET_PSFB && xrpkt.psfb.message_type == 15)
+  while ((fci = cast_rtcp_next(buf, got, &offset, cs->ssrc_id, &fci_len)))
     {
-      ret = feedback_packet_parse(&feedback, xrpkt.psfb.fci, xrpkt.psfb.fci_len);
-      if (ret < 0)
-	return;
+      if (feedback_packet_parse(&feedback, fci, fci_len) < 0)
+        continue;
+
+      if (!cs->feedback_seen)
+        {
+          DPRINTF(E_INFO, L_CAST, "Received audio feedback from '%s' (frame %u)\n", cs->devname, feedback.frame_id_last);
+          cs->feedback_seen = true;
+        }
 
       // Retransmission
       for (i = 0; i < feedback.num_lost_fields; i++)
@@ -1301,41 +1310,11 @@ xr_packet_process(struct cast_session *cs, uint8_t *data, size_t len)
 
       // Expand the 8 bit value into a seqnum by comparing with last sent seqnum
       cs->ack_last = frame_id_expand(feedback.frame_id_last, cs->seqnum_next - 1);
-      if (cs->ack_last + 1 == cs->seqnum_next)
+      if ((uint16_t)(cs->ack_last + 1) == cs->seqnum_next)
 	{
 	  packet_send_next(cs); // Last packet was ack'ed, let's send a new packet
 	}
     }
-/*  else if (xrpkt.packet_type == CAST_RTCP_PT_FEEDBACK && xrpkt.ic == 1)
-    picturelost_packet_process(&xrpkt);
-  else if (xrpkt.packet_type == CAST_RTCP_PT_RECVREPORT)
-    recvreport_packet_process(&xrpkt);*/
-}
-
-static void
-cast_rtcp_cb(int fd, short what, void *arg)
-{
-  struct cast_session *cs = arg;
-  struct rtcp_packet pkt;
-  ssize_t got;
-  int ret;
-  uint8_t buf[512];
-
-  got = recv(fd, buf, sizeof(buf), 0);
-  if (got == sizeof(buf))
-    return; // Longer than expected, give up
-
-  ret = rtcp_packet_parse(&pkt, buf, got);
-  if (ret < 0)
-    return;
-
-  if (pkt.packet_type == RTCP_PACKET_XR)
-    {
-      xr_packet_process(cs, pkt.payload, pkt.payload_len);
-    }
-/*  else if (pkt.packet_type == RTCP_PACKET_APP)
-    app_packet_process(cs, &pkt);
-*/
 }
 
 /* cast_cb_stop*: Callback chain for shutting down a session */
@@ -2278,7 +2257,7 @@ cast_write(struct output_buffer *obuf)
       // such a state. The first part will be false if we didn't get an ACK,
       // or when sending first packet, and the second will be false if we were
       // out of packets.
-      if (cs->ack_last + 1 == cs->seqnum_next && cs->seqnum_next + 1 != cast_master_session->rtp_session->seqnum)
+      if ((uint16_t)(cs->ack_last + 1) == cs->seqnum_next && (uint16_t)(cs->seqnum_next + 1) != cast_master_session->rtp_session->seqnum)
         continue;
 
       ret = packet_send_next(cs);
