@@ -3743,7 +3743,7 @@ mpd_command_input_create(struct mpd_command_input **out, const char *line)
 
   in->args_raw = line;
 
-  ret = mpd_split_args(in->argv, sizeof(in->argv), &in->argc, &in->args_split, line);
+  ret = mpd_split_args(in->argv, ARRAY_SIZE(in->argv), &in->argc, &in->args_split, line);
   if (ret < 0)
     goto error;
 
