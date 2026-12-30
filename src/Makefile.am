@@ -18,6 +18,10 @@ CHROMECAST_SRC=outputs/cast.c outputs/cast_channel.v0.pb-c.h outputs/cast_channe
 else
 CHROMECAST_SRC=outputs/cast.c outputs/cast_channel.pb-c.h outputs/cast_channel.pb-c.c
 endif
+CHROMECAST_SRC += outputs/cast_rtcp.h
+check_PROGRAMS = cast_rtcp_test
+cast_rtcp_test_SOURCES = outputs/cast_rtcp_test.c
+TESTS = cast_rtcp_test
 endif
 
 if COND_MPD
