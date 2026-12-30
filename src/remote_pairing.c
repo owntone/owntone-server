@@ -391,10 +391,10 @@ pairing_request_cb(struct evhttp_request *req, void *arg)
     }
 
   len = (response[4] << 24) | (response[5] << 16) | (response[6] << 8) | (response[7]);
-  if (buflen < 8 + len)
+  if (len < 0 || len > buflen - 8)
     {
-      DPRINTF(E_LOG, L_REMOTE, "Remote %s/%s: pairing response truncated (got %d expected %d)\n",
-	      ri->pi.remote_id, ri->pi.name, buflen, len + 8);
+      DPRINTF(E_LOG, L_REMOTE, "Remote %s/%s: pairing response invalid length (got %d expected %d)\n",
+	      ri->pi.remote_id, ri->pi.name, buflen - 8, len);
 
       ret = REMOTE_ERROR;
       goto cleanup;
@@ -402,7 +402,9 @@ pairing_request_cb(struct evhttp_request *req, void *arg)
 
   response += 8;
 
-  for (; len > 0; len--, response++)
+  // The cmpg tag is 4 bytes, so stop when less than that is left, otherwise we
+  // might read outside the buffer
+  for (; len >= 4; len--, response++)
     {
       if ((response[0] != 'c') || (response[1] != 'm') || (response[2] != 'p') || (response[3] != 'g'))
 	continue;
