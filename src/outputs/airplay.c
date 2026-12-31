@@ -56,6 +56,7 @@
 #include "outputs.h"
 
 #include "airplay_events.h"
+#include "airplay_timingpeer.h"
 #include "pair_ap/pair.h"
 
 /* List of TODO's for AirPlay 2
@@ -3704,8 +3705,9 @@ handle_timingpeerinfo(uint32_t *slave_id, plist_t response, const char *local_v4
   const char *ptr;
   union net_sockaddr naddr;
   char peer_straddress[128];
-  char ifname[32];
+  char ifname[32] = { 0 };
   char *response_str;
+  bool link_local_pass;
   int ret;
   int i;
 
@@ -3717,32 +3719,41 @@ handle_timingpeerinfo(uint32_t *slave_id, plist_t response, const char *local_v4
   if (!peer_addresses)
     goto error;
 
-  // Walk through addresses to get one from the right family
-  for (i = 0; (peer_address = plist_array_get_item(peer_addresses, i)); i++)
+  // libairptpd needs %ifname to send to a link-local (fe80) address
+  if (family == AF_INET6)
+    net_if_get(ifname, sizeof(ifname), local_v6_address);
+
+  // Walk through addresses to get one from the right family. Routable
+  // addresses go first: PTP to a link-local address is sent from our own
+  // link-local address, which the speaker didn't get in SETPEERS, so e.g.
+  // Shairport Sync's NQPTP ignores it and never gets a clock.
+  for (link_local_pass = false; ; link_local_pass = true)
     {
-      ptr = plist_get_string_ptr(peer_address, NULL);
-      if (!ptr)
-	continue;
+      for (i = 0; (peer_address = plist_array_get_item(peer_addresses, i)); i++)
+	{
+	  ptr = plist_get_string_ptr(peer_address, NULL);
+	  if (!ptr)
+	    continue;
 
-      DPRINTF(E_SPAM, L_AIRPLAY, "Checking timing peer '%s'\n", ptr);
+	  DPRINTF(E_SPAM, L_AIRPLAY, "Checking timing peer '%s'\n", ptr);
 
-      // If address is ipv6 and ipv6 is not enabled, this will return -1
-      ret = net_sockaddr_get(&naddr, ptr, 0);
-      if (ret < 0 || naddr.sa.sa_family != family)
-	continue;
+	  // If address is ipv6 and ipv6 is not enabled, this will return -1
+	  ret = net_sockaddr_get(&naddr, ptr, 0);
+	  if (ret < 0 || naddr.sa.sa_family != family)
+	    continue;
 
-      // Append %ifname to ipv6 because libairptpd needs it to send if the address is link-local (fe80)
-      if (family == AF_INET6 && net_if_get(ifname, sizeof(ifname), local_v6_address) == 0)
-	snprintf(peer_straddress, sizeof(peer_straddress), "%s%%%s", ptr, ifname);
-      else if (family == AF_INET)
-	snprintf(peer_straddress, sizeof(peer_straddress), "%s", ptr);
-      else
-	continue;
+	  ret = airplay_timingpeer_address_make(peer_straddress, sizeof(peer_straddress), ptr, family, ifname, link_local_pass);
+	  if (ret < 0)
+	    continue;
 
-      // Just add the first good address
-      ret = ptpd_slave_add(slave_id, peer_straddress);
-      if (ret == 0)
-	return 0;
+	  // Just add the first good address
+	  ret = ptpd_slave_add(slave_id, peer_straddress);
+	  if (ret == 0)
+	    return 0;
+	}
+
+      if (link_local_pass)
+	break;
     }
 
  error:
