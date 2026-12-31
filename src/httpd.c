@@ -1181,6 +1181,17 @@ httpd_stream_file(struct httpd_request *hreq, int id)
       httpd_send_reply_start(hreq, 206, "Partial Content");
     }
 
+  if (hreq->method == HTTPD_METHOD_HEAD)
+    {
+      // A HEAD reply has no body, so end it here. Streaming chunks would
+      // never be sent for HEAD, leaving the reply (and the keep-alive
+      // connection) hanging.
+      stream_free(st);
+      free_mfi(mfi, 0);
+      httpd_send_reply_end(hreq);
+      return;
+    }
+
 #ifdef HAVE_POSIX_FADVISE
   if (profile == XCODE_NONE)
     {
