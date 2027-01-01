@@ -18,6 +18,7 @@
     "remove": "移除",
     "rescan": "重新掃描",
     "save": "儲存",
+    "select": "選擇",
     "show-more": "顯示更多",
     "shuffle": "隨機播放",
     "update": "更新",
@@ -334,6 +335,11 @@
     "updated": "更新於",
     "uptime": "運行時長",
     "year": "年份"
+  },
+  "selection": {
+    "add-all": "新增全部 {count} 項",
+    "all": "全選",
+    "selected": "已選擇 {count} 項"
   },
   "server": {
     "appended-tracks": "已附加到隊列的 {count} 首曲目|已附加到隊列的 {count} 首曲目",

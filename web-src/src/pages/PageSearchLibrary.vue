@@ -5,12 +5,19 @@
     :get-items="getItems"
     :history="history"
     :results="results"
-    @search="search"
-    @search-library="search"
+    @search="newSearch"
+    @search-library="newSearch"
     @search-query="openSearch"
     @search-spotify="searchSpotify"
     @expand="expand"
   >
+    <template #actions="{ items, type }">
+      <control-bulk-actions
+        v-if="type !== 'composer'"
+        :items="items"
+        :resolve-all="() => resolveAll(type)"
+      />
+    </template>
     <template #help>
       <i18n-t
         tag="p"
@@ -35,7 +42,9 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { provideSelection, useBackState } from '@/lib/Selection'
 import ContentWithSearch from '@/templates/ContentWithSearch.vue'
+import ControlBulkActions from '@/components/ControlBulkActions.vue'
 import { GroupedList } from '@/lib/GroupedList'
 import ListAlbums from '@/components/ListAlbums.vue'
 import ListArtists from '@/components/ListArtists.vue'
@@ -60,6 +69,7 @@ const SEARCH_TYPES = [
 const router = useRouter()
 const searchStore = useSearchStore()
 
+// Composers have no URI, thus no bulk actions
 const components = {
   album: ListAlbums,
   artist: ListArtists,
@@ -71,8 +81,17 @@ const components = {
 }
 
 const limit = ref(PAGE_SIZE)
+/*
+ * Query of the displayed results. The one in the store is bound to the input
+ * field, so it may have been edited since the last search.
+ */
+const query = ref('')
 const results = ref(new Map())
 const types = ref(SEARCH_TYPES)
+
+const selection = provideSelection()
+// Type whose results are all displayed, restored when coming back to the page
+const expandedType = useBackState('expanded', () => ref(null))
 
 const expanded = computed(() => types.value.length === 1)
 
@@ -87,23 +106,45 @@ const reset = () => {
   })
 }
 
-const searchItems = async (type) => {
+const getParameters = (type) => {
   const music = type !== 'audiobook' && type !== 'podcast'
   const kind = (music && 'music') || type
-  const parameters = {
-    limit: limit.value,
-    type: (music && type) || 'album'
-  }
-  if (searchStore.query.startsWith('query:')) {
-    parameters.expression = `(${searchStore.query.replace(/^query:/u, '').trim()}) and media_kind is ${kind}`
+  const parameters = { type: (music && type) || 'album' }
+  if (query.value.startsWith('query:')) {
+    parameters.expression = `(${query.value.replace(/^query:/u, '').trim()}) and media_kind is ${kind}`
   } else if (music) {
-    parameters.query = searchStore.query
+    parameters.query = query.value
     parameters.media_kind = kind
   } else {
-    parameters.expression = `(album includes "${searchStore.query}" or artist includes "${searchStore.query}") and media_kind is ${kind}`
+    parameters.expression = `(album includes "${query.value}" or artist includes "${query.value}") and media_kind is ${kind}`
   }
+  return parameters
+}
+
+const fetchItems = async (type, limitArg) => {
+  const parameters = { ...getParameters(type), limit: limitArg }
   const data = await library.search(parameters)
-  results.value.set(type, new GroupedList(data[`${parameters.type}s`]))
+  return data[`${parameters.type}s`]
+}
+
+const searchItems = async (type) => {
+  results.value.set(type, new GroupedList(await fetchItems(type, limit.value)))
+}
+
+/*
+ * Returns all the results of the given type, even those not displayed. Tracks use
+ * the expression when there is one, because adding them one by one is far slower.
+ * This is not possible for the other types: it would add the matching tracks only
+ * instead of the whole albums.
+ */
+const resolveAll = async (type) => {
+  const { expression } = getParameters(type)
+  if (type === 'track' && expression) {
+    return { expression }
+  }
+  const { items } =
+    (expanded.value && results.value.get(type)) || (await fetchItems(type, -1))
+  return { uris: items.map((item) => item.uri) }
 }
 
 const search = (typesArg = SEARCH_TYPES, limitArg = PAGE_SIZE) => {
@@ -111,6 +152,7 @@ const search = (typesArg = SEARCH_TYPES, limitArg = PAGE_SIZE) => {
     types.value = typesArg
     limit.value = limitArg
     searchStore.query = searchStore.query.trim()
+    query.value = searchStore.query
     reset()
     types.value.forEach((type) => {
       searchItems(type)
@@ -119,12 +161,19 @@ const search = (typesArg = SEARCH_TYPES, limitArg = PAGE_SIZE) => {
   }
 }
 
-const openSearch = (query) => {
-  searchStore.query = query
+const newSearch = () => {
+  selection.clear()
+  expandedType.value = null
   search()
 }
 
+const openSearch = (newQuery) => {
+  searchStore.query = newQuery
+  newSearch()
+}
+
 const expand = (type) => {
+  expandedType.value = type
   search([type], -1)
 }
 
@@ -133,6 +182,10 @@ const searchSpotify = () => {
 }
 
 onMounted(() => {
-  search()
+  if (expandedType.value) {
+    expand(expandedType.value)
+  } else {
+    search()
+  }
 })
 </script>

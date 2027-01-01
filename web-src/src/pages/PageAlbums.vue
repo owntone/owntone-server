@@ -36,6 +36,13 @@
     <template #heading>
       <pane-title :content="heading" />
     </template>
+    <template #actions>
+      <control-bulk-actions
+        v-if="albums.count"
+        :items="albums"
+        :show-all="false"
+      />
+    </template>
     <template #content>
       <list-albums :items="albums" />
     </template>
@@ -45,6 +52,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import ContentWithHeading from '@/templates/ContentWithHeading.vue'
+import ControlBulkActions from '@/components/ControlBulkActions.vue'
 import ControlDropdown from '@/components/ControlDropdown.vue'
 import ControlSwitch from '@/components/ControlSwitch.vue'
 import { GroupedList } from '@/lib/GroupedList'
@@ -54,6 +62,7 @@ import ListOptions from '@/components/ListOptions.vue'
 import PaneTitle from '@/components/PaneTitle.vue'
 import TabsMusic from '@/components/TabsMusic.vue'
 import library from '@/api/library'
+import { provideSelection } from '@/lib/Selection'
 import { useI18n } from 'vue-i18n'
 import { useServicesStore } from '@/stores/services'
 import { useUIStore } from '@/stores/ui'
@@ -63,6 +72,9 @@ const servicesStore = useServicesStore()
 const uiStore = useUIStore()
 
 const albumList = ref(new GroupedList())
+
+// All the albums can be selected, but not added to the queue with a single click
+provideSelection()
 
 const groupings = computed(() => [
   {

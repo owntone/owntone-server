@@ -42,6 +42,9 @@
     <template #heading>
       <pane-title :content="{ title: $t(`page.search.${type}s`) }" />
     </template>
+    <template v-if="$slots.actions && items.total" #actions>
+      <slot name="actions" :items="items" :type="type" />
+    </template>
     <template #content>
       <component :is="components[type]" :items="getItems(items)" :load="load" />
     </template>

@@ -18,6 +18,7 @@
     "remove": "Verwijderen",
     "rescan": "Opnieuw scannen",
     "save": "Opslaan",
+    "select": "Selecteren",
     "show-more": "Meer weergeven",
     "shuffle": "Husselen",
     "update": "Bijwerken",
@@ -334,6 +335,11 @@
     "updated": "Bijgewerkt",
     "uptime": "Uptime",
     "year": "Jaar"
+  },
+  "selection": {
+    "add-all": "Alle {count} toevoegen",
+    "all": "Alles selecteren",
+    "selected": "{count} geselecteerd"
   },
   "server": {
     "appended-tracks": "{count} nummer aan wachtrij toegevoegd|{count} nummers aan wachtrij toegevoegd",

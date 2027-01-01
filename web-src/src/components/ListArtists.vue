@@ -5,6 +5,7 @@
     :is-item="item.isItem"
     :index="item.index"
     :lines="[item.item.name]"
+    :uri="item.item.uri"
     @open="open(item.item)"
     @open-details="openDetails(item.item)"
   />

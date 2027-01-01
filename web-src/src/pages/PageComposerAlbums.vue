@@ -4,6 +4,7 @@
       <pane-title :content="heading" />
     </template>
     <template #actions>
+      <control-bulk-actions v-if="albums.count" :items="albums" />
       <control-button
         :button="{ handler: openDetails, icon: 'dots-horizontal' }"
       />
@@ -26,12 +27,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ContentWithHeading from '@/templates/ContentWithHeading.vue'
+import ControlBulkActions from '@/components/ControlBulkActions.vue'
 import ControlButton from '@/components/ControlButton.vue'
 import { GroupedList } from '@/lib/GroupedList'
 import ListAlbums from '@/components/ListAlbums.vue'
 import ModalDialogComposer from '@/components/ModalDialogComposer.vue'
 import PaneTitle from '@/components/PaneTitle.vue'
 import library from '@/api/library'
+import { provideSelection } from '@/lib/Selection'
 import queue from '@/api/queue'
 
 const route = useRoute()
@@ -40,6 +43,8 @@ const router = useRouter()
 const albums = ref(new GroupedList())
 const composer = ref({})
 const showDetailsModal = ref(false)
+
+provideSelection()
 
 const expression = computed(
   () => `composer is "${composer.value.name}" and media_kind is music`
