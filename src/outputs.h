@@ -124,6 +124,9 @@ struct output_device
   // therefore be re-read live rather than trusted from storage or from the
   // previous in-memory value. Backend-agnostic: any output type can set it.
   unsigned volume_is_external:1;
+  // Number of attempts the player has made at reconnecting to the device since
+  // it failed during playback (only if resurrect is set)
+  int resurrect_attempts;
   // Credentials if relevant
   const char *password;
   char *auth_key;
