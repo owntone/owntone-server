@@ -369,8 +369,10 @@ struct mdns_record_browser {
 struct mdns_resolver
 {
   char *name;
+  char *domain;
   AvahiServiceResolver *resolver;
   AvahiProtocol proto;
+  struct mdns_browser *mb;
 
   struct mdns_resolver *next;
 };
@@ -477,13 +479,13 @@ interface_index_get(const char *addr)
 static int
 resolver_add(struct mdns_resolver **head, AvahiIfIndex intf, AvahiProtocol proto,
              const char *name, const char *type, const char *domain,
-             AvahiServiceResolverCallback cb, void *user_data)
+             AvahiServiceResolverCallback cb, struct mdns_browser *mb)
 {
   struct mdns_resolver *r;
 
   CHECK_NULL(L_MDNS, r = calloc(1, sizeof(struct mdns_resolver)));
 
-  r->resolver = avahi_service_resolver_new(mdns_client, intf, proto, name, type, domain, AVAHI_PROTO_UNSPEC, 0, cb, user_data);
+  r->resolver = avahi_service_resolver_new(mdns_client, intf, proto, name, type, domain, AVAHI_PROTO_UNSPEC, 0, cb, mb);
   if (!r->resolver)
     {
       DPRINTF(E_LOG, L_MDNS, "Failed to create service resolver: %s\n", MDNSERR);
@@ -492,7 +494,9 @@ resolver_add(struct mdns_resolver **head, AvahiIfIndex intf, AvahiProtocol proto
     }
 
   r->name = strdup(name);
+  r->domain = strdup(domain);
   r->proto = proto;
+  r->mb = mb;
   r->next = *head;
   *head = r;
 
@@ -525,6 +529,7 @@ resolver_remove(struct mdns_resolver **head, const char *name, AvahiProtocol pro
 
       avahi_service_resolver_free(r->resolver);
       free(r->name);
+      free(r->domain);
       free(r);
     }
 }
@@ -540,7 +545,38 @@ resolver_remove_all(struct mdns_resolver **head)
 
       avahi_service_resolver_free(r->resolver);
       free(r->name);
+      free(r->domain);
       free(r);
+    }
+}
+
+// Tells the browsers that all the services we have a resolver for are gone.
+// Used when we lose the connection to the Avahi server, because then we never
+// get an AVAHI_BROWSER_REMOVE for the services that disappear in the meantime,
+// so they would stay with the browsers (e.g. as speakers) until restart. The
+// services that are still there will be announced again by the new browsers.
+static void
+resolver_notify_removed_all(struct mdns_resolver *head)
+{
+  struct mdns_resolver *r;
+  struct mdns_resolver *seen;
+  int family;
+
+  for (r = head; r; r = r->next)
+    {
+      // A service has a resolver per interface, but should only be notified once
+      for (seen = head; seen != r; seen = seen->next)
+	{
+	  if (seen->mb == r->mb && seen->proto == r->proto && strcmp(seen->name, r->name) == 0)
+	    break;
+	}
+
+      if (seen != r)
+	continue;
+
+      family = avahi_proto_to_af(r->proto);
+      if (family != AF_UNSPEC)
+	r->mb->cb(r->name, r->mb->type, r->domain, NULL, family, NULL, -1, NULL);
     }
 }
 
@@ -1116,7 +1152,10 @@ client_callback(AvahiClient *c, AvahiClientState state, AVAHI_GCC_UNUSED void * 
 	    DPRINTF(E_LOG, L_MDNS, "Avahi Server disconnected, reconnecting\n");
 
 	    // All resolvers are lost, free our list. Must be done before freeing
-	    // mdns_client below, otherwise r->resolver will be invalid.
+	    // mdns_client below, otherwise r->resolver will be invalid. We won't
+	    // hear about the services that go away while we are disconnected, so
+	    // first let the browsers know that what we had is gone.
+	    resolver_notify_removed_all(resolver_list);
 	    resolver_remove_all(&resolver_list);
 
 	    avahi_client_free(mdns_client);
