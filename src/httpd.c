@@ -1225,7 +1225,7 @@ httpd_xcode_profile_get(struct httpd_request *hreq)
 
   // No peer address if the function is called from httpd_daap.c when the DAAP
   // cache is being updated
-  if (!hreq->peer_address || !hreq->user_agent)
+  if (hreq->peer_address[0] == '\0' || !hreq->user_agent)
     return XCODE_NONE;
 
   // A Roku Soundbridge may also be RCP device/speaker for which the user may
