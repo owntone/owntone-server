@@ -1313,7 +1313,8 @@ process_inotify_file(struct watch_info *wi, char *path, struct inotify_event *ie
 	}
 
       // We don't use access() or euidaccess() because they don't work with ACL's
-      fd = open(path, O_RDONLY);
+      // O_NONBLOCK because opening a fifo (pipe) without a writer would block.
+      fd = open(path, O_RDONLY | O_NONBLOCK);
       if (fd < 0)
 	{
 	  DPRINTF(E_LOG, L_SCAN, "File access to '%s' failed: %s\n", path, strerror(errno));
